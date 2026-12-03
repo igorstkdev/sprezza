@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796333490127,
+      "tag": "0000_base_functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796333491563,
+      "tag": "0001_nucleo_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796333492965,
+      "tag": "0002_rls_audit",
+      "breakpoints": true
+    }
+  ]
+}

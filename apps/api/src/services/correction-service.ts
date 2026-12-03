@@ -1,0 +1,84 @@
+// Correção de registro (§2.4): só PMO (COR-01), só dados e nunca estado (COR-02),
+// motivo >= 15 caracteres (COR-03). Grava audit_log.action = 'correction',
+// base da marca "corrigido" (COR-04, fatia 5) e do Índice de Aderência (COR-05, fatia 9).
+import { sql } from "drizzle-orm";
+import { CORRECTION_REASON_MIN } from "@sprezza/shared";
+import { setAuditTag, withTx, type Db } from "../db/client.js";
+import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { RuleError, notFound } from "../lib/errors.js";
+
+interface Correctable {
+  /** Campos de dado: datas, valores, textos, responsável. */
+  data: readonly string[];
+  /** Campos de estado: nunca mudam por correção. */
+  state: readonly string[];
+}
+
+// Entidades corrigíveis nesta fatia. Cada fatia nova acrescenta as suas.
+export const CORRECTABLE: Record<string, Correctable> = {
+  person: { data: ["name", "email", "job_title", "department", "hours_per_week"], state: ["active"] },
+  project: {
+    data: [
+      "code", "name", "sponsor_person_id", "manager_person_id", "department", "start_date",
+      "end_date", "budget_total", "description", "objectives", "tags", "program_id",
+    ],
+    state: ["status", "phase", "type", "promoted_from_simple_at"],
+  },
+  project_member: { data: ["allocation_pct", "start_date", "end_date"], state: [] },
+  holiday: { data: ["date", "name"], state: [] },
+  absence: { data: ["start_date", "end_date", "reason"], state: [] },
+  rate_card: { data: ["hourly_rate", "valid_from", "valid_to"], state: [] },
+};
+
+/** Colunas de controle: arquivar é mudança de estado; o resto é do sistema. */
+const CONTROL = ["id", "org_id", "created_at", "created_by", "updated_at", "updated_by", "archived_at"];
+
+export async function correctRecord(
+  db: Db,
+  auth: AuthCtx,
+  input: { entityType: string; entityId: string; changes: Record<string, unknown>; reason?: string | undefined },
+) {
+  assertCan(auth, "correctRecord", "COR-01");
+
+  const reason = (input.reason ?? "").trim();
+  if (reason.length < CORRECTION_REASON_MIN) {
+    throw new RuleError(422, "COR-03", "A correção precisa de um motivo.", [
+      `Motivo com no mínimo ${CORRECTION_REASON_MIN} caracteres (faltam ${CORRECTION_REASON_MIN - reason.length})`,
+    ]);
+  }
+
+  const spec = CORRECTABLE[input.entityType];
+  if (!spec) {
+    throw new RuleError(422, "VALIDATION", "Este tipo de registro não aceita correção.", [
+      `Tipo entre: ${Object.keys(CORRECTABLE).join(", ")}`,
+    ]);
+  }
+  const fields = Object.keys(input.changes);
+  if (fields.length === 0) {
+    throw new RuleError(422, "VALIDATION", "Nada a corrigir.", ["Ao menos um campo alterado"]);
+  }
+  const stateFields = fields.filter((f) => spec.state.includes(f) || CONTROL.includes(f));
+  if (stateFields.length) {
+    throw new RuleError(422, "COR-02", "A correção altera dados, nunca o estado.", [
+      `Remover da correção: ${stateFields.join(", ")}`,
+      "Para mudar estado, use a ação própria do método",
+    ]);
+  }
+  const unknown = fields.filter((f) => !spec.data.includes(f));
+  if (unknown.length) {
+    throw new RuleError(422, "VALIDATION", "Campos que não existem ou não aceitam correção.", unknown);
+  }
+
+  return withTx(db, dbCtx(auth), async (tx) => {
+    await setAuditTag(tx, "correction", reason);
+    const sets = fields.map((f) => sql`${sql.identifier(f)} = ${sql.param(input.changes[f])}`);
+    const table = sql.identifier(input.entityType);
+    const r = await tx.execute(
+      sql`update ${table} set ${sql.join(sets, sql`, `)}
+          where id = ${input.entityId} and archived_at is null returning id`,
+    );
+    await setAuditTag(tx, null, null);
+    if (!r.rowCount) throw notFound("Registro");
+    return { entityType: input.entityType, entityId: input.entityId, corrected: fields };
+  });
+}

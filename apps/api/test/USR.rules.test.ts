@@ -1,0 +1,216 @@
+// Acesso e gestão de usuários (docs/spec/02-nucleo-comum.md §2.6).
+// USR-06 (papel obrigatório) entra nas fatias 4/6, com os papéis de projeto.
+import { describe, expect, test } from "vitest";
+import { addViewerScope, createProject } from "../src/db/seed.js";
+import { PASSWORD, setupSuite } from "./helpers.js";
+
+const s = await setupSuite();
+
+describe("USR", () => {
+  test("USR-01 desativar o último Administrador ativo é recusado", async () => {
+    const { list, orgId } = await s.newOrg(["admin", "admin"]);
+    const [a1, a2] = list as [(typeof list)[0], (typeof list)[0]];
+    const c1 = await s.login(a1);
+
+    const ok = await s.call(c1, "POST", `/api/users/${a2.userId}/deactivate`);
+    expect(ok.statusCode).toBe(200);
+
+    const res = await s.call(c1, "POST", `/api/users/${a1.userId}/deactivate`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("USR-01");
+
+    const { rows } = await s.ownerQuery(orgId, "select active from app_user where id = $1", [a1.userId]);
+    expect(rows[0]!.active).toBe(true);
+  });
+
+  test("USR-02 token de usuário desativado retorna 401 na próxima chamada", async () => {
+    const { users } = await s.newOrg(["admin", "contributor"]);
+    const admin = await s.login(users.admin!);
+    const colab = await s.login(users.contributor!);
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(200);
+
+    const off = await s.call(admin, "POST", `/api/users/${users.contributor!.userId}/deactivate`);
+    expect(off.statusCode).toBe(200);
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(401);
+
+    const relogin = await s.app.inject({ method: "POST", url: "/api/auth/login", payload: users.contributor! });
+    expect(relogin.statusCode).toBe(401);
+  });
+
+  test("USR-03 ninguém altera o próprio perfil global", async () => {
+    const { users, orgId } = await s.newOrg(["admin", "admin"]);
+    const admin = await s.login(users.admin!);
+    const res = await s.call(admin, "PATCH", `/api/users/${users.admin!.userId}/role`, { globalRole: "pmo" });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe("USR-03");
+    const { rows } = await s.ownerQuery(orgId, "select global_role from app_user where id = $1", [users.admin!.userId]);
+    expect(rows[0]!.global_role).toBe("admin");
+  });
+
+  test("USR-04 mudança de perfil, desativação e redefinição de senha geram auditoria com antes/depois", async () => {
+    const { users, orgId } = await s.newOrg(["admin", "contributor"]);
+    const admin = await s.login(users.admin!);
+    const target = users.contributor!.userId;
+
+    expect((await s.call(admin, "PATCH", `/api/users/${target}/role`, { globalRole: "manager" })).statusCode).toBe(200);
+    expect((await s.call(admin, "POST", `/api/users/${target}/deactivate`)).statusCode).toBe(200);
+    expect((await s.call(admin, "POST", `/api/users/${target}/reactivate`)).statusCode).toBe(200);
+    expect(
+      (await s.call(admin, "POST", `/api/users/${target}/reset-password`, { temporaryPassword: "nova-provisoria-1" }))
+        .statusCode,
+    ).toBe(200);
+
+    const { rows } = await s.ownerQuery(
+      orgId,
+      "select before, after, actor_user_id from audit_log where entity_type = 'app_user' and entity_id = $1 and action = 'update' order by id",
+      [target],
+    );
+    expect(rows).toHaveLength(4);
+    expect(rows[0]!.before.global_role).toBe("contributor");
+    expect(rows[0]!.after.global_role).toBe("manager");
+    expect(rows[1]!.after.active).toBe(false);
+    expect(rows[2]!.after.active).toBe(true);
+    expect(rows[3]!.after.password_changed).toBe(true);
+    expect(rows[3]!.after.must_change_password).toBe(true);
+    for (const r of rows) {
+      expect(r.actor_user_id).toBe(users.admin!.userId);
+      expect(JSON.stringify(r)).not.toMatch(/password_hash|\$argon2/);
+    }
+
+    const history = await s.call(admin, "GET", `/api/users/${target}/history`);
+    expect(history.statusCode).toBe(200);
+    expect(history.json().length).toBeGreaterThanOrEqual(4);
+  });
+
+  test("USR-05 Colaborador não acessa projeto alheio nem por URL direta", async () => {
+    const { orgId, users } = await s.newOrg(["admin", "pmo", "manager", "contributor", "viewer"]);
+    const mine = await createProject(s.owner, orgId, {
+      code: "MEU-1",
+      name: "Projeto do colaborador",
+      type: "simple",
+      members: [{ personId: users.contributor!.personId, role: "member" }],
+    });
+    const other = await createProject(s.owner, orgId, { code: "OUT-1", name: "Projeto alheio", type: "simple" });
+    await addViewerScope(s.owner, orgId, users.viewer!.userId, other);
+
+    const ids = (r: { json: () => { id: string }[] }) => r.json().map((p) => p.id).sort();
+
+    const colab = await s.login(users.contributor!);
+    expect(ids(await s.call(colab, "GET", "/api/projects"))).toEqual([mine]);
+    expect((await s.call(colab, "GET", `/api/projects/${mine}`)).statusCode).toBe(200);
+    const denied = await s.call(colab, "GET", `/api/projects/${other}`);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().code).toBe("USR-05");
+
+    const leitor = await s.login(users.viewer!);
+    expect(ids(await s.call(leitor, "GET", "/api/projects"))).toEqual([other]);
+    expect((await s.call(leitor, "GET", `/api/projects/${mine}`)).statusCode).toBe(403);
+
+    const pmo = await s.login(users.pmo!);
+    expect(ids(await s.call(pmo, "GET", "/api/projects"))).toEqual([mine, other].sort());
+
+    // Admin é perfil técnico: sem papel no projeto, não vê conteúdo.
+    const admin = await s.login(users.admin!);
+    expect(ids(await s.call(admin, "GET", "/api/projects"))).toEqual([]);
+    expect((await s.call(admin, "GET", `/api/projects/${mine}`)).statusCode).toBe(403);
+  });
+
+  test("USR-07 senha com menos de 10 caracteres é recusada", async () => {
+    const { users } = await s.newOrg(["admin", "contributor"]);
+    const admin = await s.login(users.admin!);
+    const person = await s.call(admin, "POST", "/api/persons", { name: "Nina Nova", email: "nina@exemplo.test" });
+
+    const short = await s.call(admin, "POST", "/api/users", {
+      personId: person.json().id,
+      username: `nina-${person.json().id.slice(-6)}`,
+      globalRole: "contributor",
+      temporaryPassword: "123456789",
+    });
+    expect(short.statusCode).toBe(422);
+    expect(short.json().code).toBe("USR-07");
+
+    const colab = await s.login(users.contributor!);
+    const change = await s.call(colab, "POST", "/api/auth/change-password", {
+      currentPassword: PASSWORD,
+      newPassword: "curta",
+    });
+    expect(change.statusCode).toBe(422);
+    expect(change.json().code).toBe("USR-07");
+  });
+
+  test("USR-07 sexta tentativa em sequência é recusada mesmo com senha certa", async () => {
+    const { users, orgId } = await s.newOrg(["contributor"]);
+    const u = users.contributor!;
+    for (let i = 0; i < 5; i++) {
+      const r = await s.app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        payload: { username: u.username, password: "senha-errada-000" },
+      });
+      // A 5ª falha já aplica o bloqueio e avisa (423).
+      expect(r.statusCode).toBe(i < 4 ? 401 : 423);
+    }
+    const sixth = await s.app.inject({ method: "POST", url: "/api/auth/login", payload: u });
+    expect(sixth.statusCode).toBe(423);
+    expect(sixth.json().code).toBe("USR-07");
+
+    const { rows } = await s.ownerQuery(orgId, "select locked_until > now() + interval '14 minutes' as locked from app_user where id = $1", [u.userId]);
+    expect(rows[0]!.locked).toBe(true);
+
+    // Passados os 15 minutos, a senha certa entra e o contador zera.
+    await s.ownerQuery(orgId, "update app_user set locked_until = now() - interval '1 second' where id = $1", [u.userId]);
+    const after = await s.app.inject({ method: "POST", url: "/api/auth/login", payload: u });
+    expect(after.statusCode).toBe(200);
+    const reset = await s.ownerQuery(orgId, "select failed_attempts, locked_until from app_user where id = $1", [u.userId]);
+    expect(reset.rows[0]).toMatchObject({ failed_attempts: 0, locked_until: null });
+  });
+
+  test("USR-07 tentativas em paralelo não passam do limite de 5", async () => {
+    const { users, orgId } = await s.newOrg(["contributor"]);
+    const u = users.contributor!;
+    const wrong = { username: u.username, password: "senha-errada-000" };
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => s.app.inject({ method: "POST", url: "/api/auth/login", payload: wrong })),
+    );
+    expect(results.filter((r) => r.statusCode === 401).length).toBeLessThanOrEqual(4);
+    const { rows } = await s.ownerQuery(orgId, "select failed_attempts, locked_until > now() as locked from app_user where id = $1", [u.userId]);
+    expect(rows[0]).toMatchObject({ failed_attempts: 5, locked: true });
+    expect((await s.app.inject({ method: "POST", url: "/api/auth/login", payload: u })).statusCode).toBe(423);
+  });
+
+  test("§2.6 senha provisória exige troca no primeiro acesso antes de qualquer outra ação", async () => {
+    const { users } = await s.newOrg(["admin"]);
+    const admin = await s.login(users.admin!);
+    const person = await s.call(admin, "POST", "/api/persons", { name: "Otto Novo", email: "otto@exemplo.test" });
+    const username = `otto-${person.json().id.slice(-6)}`;
+    const created = await s.call(admin, "POST", "/api/users", {
+      personId: person.json().id,
+      username,
+      globalRole: "contributor",
+      temporaryPassword: "provisoria-otto",
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().mustChangePassword).toBe(true);
+
+    const otto = await s.login({ username, password: "provisoria-otto" });
+    const blocked = await s.call(otto, "GET", "/api/persons");
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().missing).toContain("Trocar a senha provisória");
+
+    const change = await s.call(otto, "POST", "/api/auth/change-password", {
+      currentPassword: "provisoria-otto",
+      newPassword: "minha-senha-forte",
+    });
+    expect(change.statusCode).toBe(204);
+    expect((await s.call(otto, "GET", "/api/persons")).statusCode).toBe(200);
+  });
+
+  test("USR-02 admin encerra sessões ativas e o token deixa de valer", async () => {
+    const { users } = await s.newOrg(["admin", "manager"]);
+    const admin = await s.login(users.admin!);
+    const gestor = await s.login(users.manager!);
+    const r = await s.call(admin, "POST", `/api/users/${users.manager!.userId}/revoke-sessions`);
+    expect(r.statusCode).toBe(200);
+    expect((await s.call(gestor, "GET", "/api/auth/me")).statusCode).toBe(401);
+  });
+});

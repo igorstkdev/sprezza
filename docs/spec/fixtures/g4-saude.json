@@ -1,0 +1,9 @@
+{
+  "id": "G4",
+  "basedOn": "G3",
+  "expected": {
+    "schedule": "red",
+    "cost": "amber",
+    "overall": "red"
+  }
+}

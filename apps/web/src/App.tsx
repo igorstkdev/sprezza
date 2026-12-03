@@ -1,0 +1,48 @@
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { useSession } from "./lib/session";
+import { applyTheme } from "./lib/theme";
+import { AppLayout } from "./layout/AppLayout";
+import { LoginPage } from "./pages/LoginPage";
+import { ChangePasswordPage } from "./pages/ChangePasswordPage";
+import { HomePage } from "./pages/HomePage";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { PersonsPage } from "./pages/PersonsPage";
+import { UsersPage } from "./pages/UsersPage";
+import { t } from "./i18n/pt-BR";
+
+export function App() {
+  const { session, loading } = useSession();
+
+  useEffect(() => {
+    if (session) applyTheme(session.user.theme);
+  }, [session]);
+
+  if (loading) return <div className="p-12 text-text-muted">{t.common.loading}</div>;
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        {!session ? (
+          <>
+            <Route path="/entrar" element={<LoginPage />} />
+            <Route path="*" element={<Navigate to="/entrar" replace />} />
+          </>
+        ) : session.user.mustChangePassword ? (
+          <>
+            <Route path="/trocar-senha" element={<ChangePasswordPage />} />
+            <Route path="*" element={<Navigate to="/trocar-senha" replace />} />
+          </>
+        ) : (
+          <Route element={<AppLayout />}>
+            <Route index element={<HomePage />} />
+            <Route path="projetos" element={<ProjectsPage />} />
+            <Route path="pessoas" element={<PersonsPage />} />
+            <Route path="usuarios" element={<UsersPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        )}
+      </Routes>
+    </BrowserRouter>
+  );
+}

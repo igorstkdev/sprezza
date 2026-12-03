@@ -1,0 +1,81 @@
+{
+  "id": "G3",
+  "bac": 100000,
+  "weeks": 8,
+  "statusWeek": 4,
+  "tasks": [
+    {
+      "id": "T1",
+      "budget": 20000,
+      "weeks": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "T2",
+      "budget": 30000,
+      "weeks": [
+        2,
+        3,
+        4
+      ]
+    },
+    {
+      "id": "T3",
+      "budget": 30000,
+      "weeks": [
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "id": "T4",
+      "budget": 20000,
+      "weeks": [
+        7,
+        8
+      ]
+    }
+  ],
+  "pvCumulativeByWeek": [
+    10000,
+    30000,
+    40000,
+    60000,
+    70000,
+    80000,
+    90000,
+    100000
+  ],
+  "status": {
+    "percentComplete": {
+      "T1": 100,
+      "T2": 80,
+      "T3": 10,
+      "T4": 0
+    },
+    "ac": 52000
+  },
+  "expected": {
+    "pv": 60000,
+    "ev": 47000,
+    "ac": 52000,
+    "sv": -13000,
+    "cv": -5000,
+    "spi": 0.7833,
+    "cpi": 0.9038,
+    "eacCpi": 110638.3,
+    "eacAdditive": 105000.0,
+    "eacComposite": 126857.4,
+    "etc": 58638.3,
+    "vac": -10638.3,
+    "tcpi": 1.1042
+  },
+  "trap": {
+    "simpleAverageEv": 47500,
+    "note": "Média simples dos percentuais é o erro do PMO Master; o correto é ponderar pelo orçamento."
+  },
+  "rounding": "Índices com 4 casas; reais com 2 casas, só na exibição. Cálculos em precisão total."
+}

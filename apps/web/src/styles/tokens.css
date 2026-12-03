@@ -1,0 +1,89 @@
+/* GERADO por scripts/gen-tokens.mjs a partir de docs/design/tokens.json. Não editar à mão. */
+:root {
+  --sz-font-sans: "Geist", system-ui, sans-serif;
+  --sz-font-mono: "Geist Mono", ui-monospace, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+  --shadow-float: 0 8px 24px rgba(14,23,38,0.12);
+}
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --bg: #F6F7F9;
+  --surface: #FFFFFF;
+  --surface-sidebar: #FBFBFC;
+  --surface-muted: #EEF1F4;
+  --border: #E4E7EC;
+  --border-strong: #D5DAE1;
+  --text: #0E1726;
+  --text-muted: #5B6475;
+  --accent: #0F5C6E;
+  --accent-hover: #0A4352;
+  --accent-soft: #E9EFF1;
+  --on-accent: #FFFFFF;
+  --good: #1F7A4D;
+  --good-soft: #E7F4EC;
+  --warn: #8A4A06;
+  --warn-soft: #FDF1E3;
+  --critical: #B42318;
+  --critical-soft: #FDECEA;
+  --chart-planned: #98A2B3;
+  --chart-cost: #C2410C;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0E1116;
+  --surface: #151A21;
+  --surface-sidebar: #11151B;
+  --surface-muted: #1B212A;
+  --border: #262D38;
+  --border-strong: #353E4B;
+  --text: #E6E9EE;
+  --text-muted: #98A2B3;
+  --accent: #4FB3C8;
+  --accent-hover: #73C6D7;
+  --accent-soft: #16323A;
+  --on-accent: #0B1418;
+  --good: #4CC38A;
+  --good-soft: #14291F;
+  --warn: #F0A54A;
+  --warn-soft: #2E2210;
+  --critical: #F26D63;
+  --critical-soft: #33181A;
+  --chart-planned: #667085;
+  --chart-cost: #F38744;
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    color-scheme: dark;
+    --bg: #0E1116;
+    --surface: #151A21;
+    --surface-sidebar: #11151B;
+    --surface-muted: #1B212A;
+    --border: #262D38;
+    --border-strong: #353E4B;
+    --text: #E6E9EE;
+    --text-muted: #98A2B3;
+    --accent: #4FB3C8;
+    --accent-hover: #73C6D7;
+    --accent-soft: #16323A;
+    --on-accent: #0B1418;
+    --good: #4CC38A;
+    --good-soft: #14291F;
+    --warn: #F0A54A;
+    --warn-soft: #2E2210;
+    --critical: #F26D63;
+    --critical-soft: #33181A;
+    --chart-planned: #667085;
+    --chart-cost: #F38744;
+  }
+}

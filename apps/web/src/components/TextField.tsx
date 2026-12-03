@@ -1,0 +1,63 @@
+import { useId, type InputHTMLAttributes } from "react";
+
+export function TextField({
+  label,
+  hint,
+  error,
+  required,
+  className = "",
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string | null }) {
+  const id = useId();
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <label htmlFor={id} className="text-label">
+        {label}
+        {required && <span className="text-critical ml-0.5">*</span>}
+      </label>
+      <input
+        id={id}
+        required={required}
+        aria-invalid={!!error}
+        aria-describedby={hint || error ? `${id}-hint` : undefined}
+        className={
+          "h-10 px-3 rounded-md border bg-surface text-text transition-colors duration-150 ease-out " +
+          "focus:outline-none focus:border-accent focus:ring-3 focus:ring-accent-soft " +
+          (error ? "border-critical" : "border-border-strong")
+        }
+        {...rest}
+      />
+      {(error || hint) && (
+        <span id={`${id}-hint`} className={`text-caption ${error ? "text-critical" : "text-text-muted"}`}>
+          {error || hint}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function SelectField({
+  label,
+  options,
+  ...rest
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: { value: string; label: string }[] }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-label">
+        {label}
+      </label>
+      <select
+        id={id}
+        className="h-10 px-3 rounded-md border border-border-strong bg-surface text-text focus:outline-none focus:border-accent focus:ring-3 focus:ring-accent-soft"
+        {...rest}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}

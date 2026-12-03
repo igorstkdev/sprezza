@@ -1,0 +1,237 @@
+{
+  "id": "G1",
+  "description": "CPM com TI, II+lag e TT+lag. Dias úteis; dia 0 = primeiro dia útil; término exclusivo.",
+  "tasks": [
+    {
+      "id": "A",
+      "name": "Levantamento de requisitos",
+      "duration": 3
+    },
+    {
+      "id": "B",
+      "name": "Desenho da solução",
+      "duration": 4
+    },
+    {
+      "id": "C",
+      "name": "Contratação de fornecedor",
+      "duration": 2
+    },
+    {
+      "id": "D",
+      "name": "Configuração do sistema",
+      "duration": 5
+    },
+    {
+      "id": "E",
+      "name": "Preparação de infraestrutura",
+      "duration": 3
+    },
+    {
+      "id": "F",
+      "name": "Integração",
+      "duration": 2
+    },
+    {
+      "id": "G",
+      "name": "Treinamento da equipe",
+      "duration": 4
+    },
+    {
+      "id": "H",
+      "name": "Homologação",
+      "duration": 2
+    },
+    {
+      "id": "M",
+      "name": "Go-live (marco)",
+      "duration": 0,
+      "milestone": true
+    }
+  ],
+  "dependencies": [
+    [
+      "A",
+      "B",
+      "FS",
+      0
+    ],
+    [
+      "A",
+      "C",
+      "FS",
+      0
+    ],
+    [
+      "B",
+      "D",
+      "FS",
+      0
+    ],
+    [
+      "C",
+      "E",
+      "FS",
+      0
+    ],
+    [
+      "D",
+      "F",
+      "FS",
+      0
+    ],
+    [
+      "E",
+      "F",
+      "FS",
+      0
+    ],
+    [
+      "D",
+      "G",
+      "SS",
+      2
+    ],
+    [
+      "F",
+      "H",
+      "FS",
+      0
+    ],
+    [
+      "G",
+      "H",
+      "FF",
+      1
+    ],
+    [
+      "H",
+      "M",
+      "FS",
+      0
+    ]
+  ],
+  "expected": {
+    "projectDuration": 16,
+    "criticalPath": [
+      "A",
+      "B",
+      "D",
+      "F",
+      "H",
+      "M"
+    ],
+    "tasks": {
+      "A": [
+        0,
+        3,
+        0,
+        3,
+        0
+      ],
+      "B": [
+        3,
+        7,
+        3,
+        7,
+        0
+      ],
+      "C": [
+        3,
+        5,
+        7,
+        9,
+        4
+      ],
+      "D": [
+        7,
+        12,
+        7,
+        12,
+        0
+      ],
+      "E": [
+        5,
+        8,
+        9,
+        12,
+        4
+      ],
+      "F": [
+        12,
+        14,
+        12,
+        14,
+        0
+      ],
+      "G": [
+        9,
+        13,
+        11,
+        15,
+        2
+      ],
+      "H": [
+        14,
+        16,
+        14,
+        16,
+        0
+      ],
+      "M": [
+        16,
+        16,
+        16,
+        16,
+        0
+      ]
+    },
+    "columns": [
+      "earlyStart",
+      "earlyFinish",
+      "lateStart",
+      "lateFinish",
+      "totalFloat"
+    ]
+  },
+  "variations": [
+    {
+      "id": "G1.1",
+      "change": {
+        "task": "B",
+        "duration": 6
+      },
+      "expected": {
+        "projectDuration": 18,
+        "totalFloat": {
+          "C": 6,
+          "E": 6,
+          "G": 2
+        },
+        "criticalPath": [
+          "A",
+          "B",
+          "D",
+          "F",
+          "H",
+          "M"
+        ]
+      }
+    },
+    {
+      "id": "G1.2",
+      "change": {
+        "addDependency": [
+          "H",
+          "A",
+          "FS",
+          0
+        ]
+      },
+      "expected": {
+        "refusedByRule": "TRD-08",
+        "persisted": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+// Cadastro único de Pessoas (§2.1). Decisão do Igor (03/12/2026):
+// Admin, PMO e Gestor cadastram e editam; todos os perfis consultam.
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { PersonInput } from "@sprezza/shared";
+import { withTx, type Db, type Tx } from "../db/client.js";
+import { person } from "../db/schema.js";
+import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { notFound } from "../lib/errors.js";
+
+const columns = {
+  id: person.id,
+  name: person.name,
+  email: person.email,
+  jobTitle: person.jobTitle,
+  department: person.department,
+  hoursPerWeek: person.hoursPerWeek,
+  active: person.active,
+};
+export type PersonDto = { [K in keyof typeof columns]: (typeof columns)[K]["_"]["data"] | null };
+
+async function getOne(tx: Tx, id: string) {
+  const [p] = await tx
+    .select(columns)
+    .from(person)
+    .where(and(eq(person.id, id), isNull(person.archivedAt)));
+  if (!p) throw notFound("Pessoa");
+  return p;
+}
+
+export function listPersons(db: Db, auth: AuthCtx) {
+  return withTx(db, dbCtx(auth), (tx) =>
+    tx.select(columns).from(person).where(isNull(person.archivedAt)).orderBy(person.name),
+  );
+}
+
+export function getPerson(db: Db, auth: AuthCtx, id: string) {
+  return withTx(db, dbCtx(auth), (tx) => getOne(tx, id));
+}
+
+function toRow(input: Partial<PersonInput>) {
+  const row: Partial<typeof person.$inferInsert> = {};
+  if (input.name !== undefined) row.name = input.name;
+  if (input.email !== undefined) row.email = input.email;
+  if (input.jobTitle !== undefined) row.jobTitle = input.jobTitle ?? null;
+  if (input.department !== undefined) row.department = input.department ?? null;
+  if (input.hoursPerWeek !== undefined) row.hoursPerWeek = String(input.hoursPerWeek);
+  if (input.active !== undefined) row.active = input.active;
+  return row;
+}
+
+export function createPerson(db: Db, auth: AuthCtx, input: PersonInput) {
+  assertCan(auth, "managePersons");
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const [r] = await tx
+      .insert(person)
+      .values({ name: input.name, email: input.email, ...toRow(input) })
+      .returning({ id: person.id });
+    return getOne(tx, r!.id);
+  });
+}
+
+export function updatePerson(db: Db, auth: AuthCtx, id: string, input: Partial<PersonInput>) {
+  assertCan(auth, "managePersons");
+  return withTx(db, dbCtx(auth), async (tx) => {
+    await getOne(tx, id);
+    const row = toRow(input);
+    if (Object.keys(row).length) await tx.update(person).set(row).where(eq(person.id, id));
+    return getOne(tx, id);
+  });
+}
+
+/** NUC-08: exclusão lógica. */
+export function archivePerson(db: Db, auth: AuthCtx, id: string) {
+  assertCan(auth, "managePersons");
+  return withTx(db, dbCtx(auth), async (tx) => {
+    await getOne(tx, id);
+    await tx.update(person).set({ archivedAt: sql`now()` }).where(eq(person.id, id));
+    return { id, archived: true };
+  });
+}

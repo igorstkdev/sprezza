@@ -1,0 +1,70 @@
+// Enums do núcleo (docs/spec/13-modelo-de-dados.md, seção Núcleo).
+// Os mesmos valores viram enums do PostgreSQL no schema Drizzle.
+
+export const GLOBAL_ROLES = ["admin", "pmo", "manager", "contributor", "viewer"] as const;
+export type GlobalRole = (typeof GLOBAL_ROLES)[number];
+
+export const THEMES = ["light", "dark", "system"] as const;
+export type Theme = (typeof THEMES)[number];
+
+export const DENSITIES = ["comfortable", "compact"] as const;
+export type Density = (typeof DENSITIES)[number];
+
+export const AUDIT_ACTIONS = [
+  "insert",
+  "update",
+  "delete",
+  "state_change",
+  "method_action",
+  "correction",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const HOLIDAY_SOURCES = ["national", "manual"] as const;
+export const ABSENCE_REASONS = ["vacation", "leave", "other"] as const;
+
+export const CUSTOM_FIELD_ENTITIES = [
+  "project",
+  "task",
+  "backlog_item",
+  "ops_card",
+  "risk",
+  "issue",
+] as const;
+export const CUSTOM_FIELD_TYPES = [
+  "text",
+  "long_text",
+  "number",
+  "currency",
+  "date",
+  "select",
+  "multi_select",
+  "person",
+  "boolean",
+] as const;
+
+export const PROJECT_TYPES = ["scrum", "traditional", "hybrid", "simple"] as const;
+export type ProjectType = (typeof PROJECT_TYPES)[number];
+export const PROJECT_STATUSES = ["active", "closed", "cancelled"] as const;
+export const PROJECT_PHASES = ["initiation", "planning", "execution", "closing", "closed"] as const;
+export const PROJECT_ROLES = [
+  "sponsor",
+  "project_manager",
+  "team_member",
+  "product_owner",
+  "scrum_master",
+  "developer",
+  "responsible",
+  "member",
+  "viewer",
+] as const;
+export type ProjectRole = (typeof PROJECT_ROLES)[number];
+
+/** Nomes dos perfis globais como aparecem para o usuário. */
+export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
+  admin: "Administrador",
+  pmo: "PMO",
+  manager: "Gestor",
+  contributor: "Colaborador",
+  viewer: "Leitor",
+};
