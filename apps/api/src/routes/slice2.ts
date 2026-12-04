@@ -7,7 +7,6 @@ import {
   memberUpdateSchema,
   rateCardInputSchema,
   rateCardUpdateSchema,
-  timeEntryInputSchema,
   timeEntryUpdateSchema,
 } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
@@ -80,7 +79,7 @@ export const timeEntryRoutes =
     );
     app.get<Id>("/:id", (req) => hours.getTimeEntry(db, authOf(req), req.params.id));
     app.post("/", async (req, reply) => {
-      const r = await hours.createTimeEntry(db, authOf(req), timeEntryInputSchema.parse(req.body));
+      const r = await hours.createTimeEntry(db, authOf(req), req.body);
       return reply.status(201).send(r);
     });
     app.patch<Id>("/:id", (req) => hours.updateTimeEntry(db, authOf(req), req.params.id, timeEntryUpdateSchema.parse(req.body)));

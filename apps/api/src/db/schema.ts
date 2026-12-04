@@ -29,12 +29,16 @@ import {
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_TYPES,
   DENSITIES,
+  DEPENDENCY_TYPES,
   GLOBAL_ROLES,
+  HEALTH_LEVELS,
   HOLIDAY_SOURCES,
   PROJECT_PHASES,
   PROJECT_ROLES,
   PROJECT_STATUSES,
   PROJECT_TYPES,
+  TASK_KINDS,
+  TASK_STATUSES,
   THEMES,
 } from "@sprezza/shared";
 
@@ -52,6 +56,10 @@ export const projectStatusEnum = pgEnum("project_status", PROJECT_STATUSES);
 export const projectPhaseEnum = pgEnum("project_phase", PROJECT_PHASES);
 export const projectRoleEnum = pgEnum("project_role", PROJECT_ROLES);
 export const alertSeverityEnum = pgEnum("alert_severity", ALERT_SEVERITIES);
+export const taskStatusEnum = pgEnum("task_status", TASK_STATUSES);
+export const taskKindEnum = pgEnum("task_kind", TASK_KINDS);
+export const dependencyTypeEnum = pgEnum("dependency_type", DEPENDENCY_TYPES);
+export const healthLevelEnum = pgEnum("health_level", HEALTH_LEVELS);
 
 // ---------- colunas padrão ----------
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: "string" });
@@ -311,9 +319,7 @@ export const projectMember = pgTable(
 // ---------- horas (fatia 2) ----------
 /**
  * Apontamento de horas. NUC-07: a taxa é resolvida e congelada na gravação.
- * Decisão do Igor (03/12/2026): nesta fatia o alvo é opcional (no máximo um);
- * "exatamente um alvo" entra na fatia 3, junto das FKs para task, backlog_item
- * e ops_card.
+ * Decisão do Igor (03/12/2026): "exatamente um alvo" a partir da fatia 3.
  */
 export const timeEntry = pgTable(
   "time_entry",
@@ -325,7 +331,7 @@ export const timeEntry = pgTable(
     personId: uuid("person_id")
       .notNull()
       .references(() => person.id),
-    taskId: uuid("task_id"),
+    taskId: uuid("task_id").references(() => task.id),
     backlogItemId: uuid("backlog_item_id"),
     opsCardId: uuid("ops_card_id"),
     workDate: date("work_date").notNull(),
@@ -336,11 +342,113 @@ export const timeEntry = pgTable(
   },
   (t) => [
     check("time_entry_hours_positive", sql`${t.hours} > 0`),
-    check("time_entry_at_most_one_target", sql`num_nonnulls(${t.taskId}, ${t.backlogItemId}, ${t.opsCardId}) <= 1`),
+    // Fatia 3: exatamente um alvo (§13). FKs de backlog_item e ops_card vêm nas fatias 6 e 11.
+    check("time_entry_exactly_one_target", sql`num_nonnulls(${t.taskId}, ${t.backlogItemId}, ${t.opsCardId}) = 1`),
     index("time_entry_person_date_idx").on(t.personId, t.workDate),
     index("time_entry_project_date_idx").on(t.projectId, t.workDate),
   ],
 );
+
+// ---------- tarefas do Simples (fatia 3; o Tradicional usa a mesma tabela na fatia 4) ----------
+/**
+ * Status configuráveis do Simples (§6.1). Decisão do Igor (04/12/2026): nome
+ * livre, cada um numa das 4 categorias fixas; as regras usam a categoria.
+ */
+export const simpleTaskStatus = pgTable(
+  "simple_task_status",
+  {
+    ...standard(),
+    name: text("name").notNull(),
+    category: taskStatusEnum("category").notNull(),
+    position: integer("position").notNull().default(0),
+    isDefault: boolean("is_default").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("simple_task_status_name_uq").on(t.orgId, sql`lower(${t.name})`).where(sql`${t.archivedAt} IS NULL`),
+    uniqueIndex("simple_task_status_default_uq").on(t.orgId).where(sql`${t.isDefault} AND ${t.archivedAt} IS NULL`),
+  ],
+);
+
+export const task = pgTable(
+  "task",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    /** FK para wbs_node entra na fatia 4. No Simples é sempre nulo. */
+    wbsNodeId: uuid("wbs_node_id"),
+    groupName: text("group_name"),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    kind: taskKindEnum("kind").notNull().default("task"),
+    /** Categoria; no Simples espelha a de simple_status_id (gravada pelo serviço). */
+    status: taskStatusEnum("status").notNull().default("not_started"),
+    simpleStatusId: uuid("simple_status_id").references(() => simpleTaskStatus.id),
+    responsiblePersonId: uuid("responsible_person_id").references(() => person.id),
+    durationDays: numeric("duration_days", { precision: 8, scale: 2 }),
+    plannedStart: date("planned_start"),
+    plannedFinish: date("planned_finish"),
+    actualStart: date("actual_start"),
+    actualFinish: date("actual_finish"),
+    percentComplete: numeric("percent_complete", { precision: 5, scale: 2 }),
+    plannedHours: numeric("planned_hours", { precision: 10, scale: 2 }),
+    plannedCost: numeric("planned_cost", { precision: 14, scale: 2 }),
+    reworkOfTaskId: uuid("rework_of_task_id"),
+    notes: text("notes"),
+    rank: text("rank").notNull(),
+    customFields: jsonb("custom_fields").notNull().default({}),
+  },
+  (t) => [
+    // SIM-01 também no banco.
+    check("task_planned_range", sql`${t.plannedFinish} IS NULL OR ${t.plannedStart} IS NULL OR ${t.plannedFinish} >= ${t.plannedStart}`),
+    check("task_percent_range", sql`${t.percentComplete} IS NULL OR (${t.percentComplete} >= 0 AND ${t.percentComplete} <= 100)`),
+    uniqueIndex("task_project_code_uq").on(t.projectId, t.code).where(sql`${t.archivedAt} IS NULL`),
+    index("task_project_rank_idx").on(t.projectId, t.rank),
+    index("task_responsible_idx").on(t.responsiblePersonId),
+  ],
+);
+
+export const taskDependency = pgTable(
+  "task_dependency",
+  {
+    ...standard(),
+    predecessorId: uuid("predecessor_id")
+      .notNull()
+      .references(() => task.id),
+    successorId: uuid("successor_id")
+      .notNull()
+      .references(() => task.id),
+    type: dependencyTypeEnum("type").notNull().default("fs"),
+    lagDays: integer("lag_days").notNull().default(0),
+  },
+  (t) => [
+    check("task_dependency_not_self", sql`${t.predecessorId} <> ${t.successorId}`),
+    uniqueIndex("task_dependency_uq").on(t.predecessorId, t.successorId).where(sql`${t.archivedAt} IS NULL`),
+    index("task_dependency_successor_idx").on(t.successorId),
+  ],
+);
+
+/**
+ * Saúde calculada (§8.1). Resultado de cálculo: só o serviço grava, nunca a
+ * partir de valor digitado. O declarado (com justificativa) vem na fatia 9.
+ */
+export const projectHealth = pgTable("project_health", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => project.id),
+  orgId: orgIdColumn(),
+  overall: healthLevelEnum("overall").notNull().default("n_a"),
+  schedule: healthLevelEnum("schedule").notNull().default("n_a"),
+  cost: healthLevelEnum("cost").notNull().default("n_a"),
+  sprint: healthLevelEnum("sprint").notNull().default("n_a"),
+  risks: healthLevelEnum("risks").notNull().default("n_a"),
+  issues: healthLevelEnum("issues").notNull().default("n_a"),
+  declared: healthLevelEnum("declared"),
+  declaredReason: text("declared_reason"),
+  declaredBy: uuid("declared_by").references(() => appUser.id),
+  computedAt: tstz("computed_at").notNull().defaultNow(),
+});
 
 // ---------- alertas (tabela do modelo; painel na fatia 9) ----------
 export const alert = pgTable(

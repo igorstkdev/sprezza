@@ -2,7 +2,7 @@
 // NUC-06 e NUC-07 vieram na fatia 2 (alocação, rate card, horas).
 import { describe, expect, test } from "vitest";
 import type { ProjectRole } from "@sprezza/shared";
-import { createProject } from "../src/db/seed.js";
+import { createProject, createTask } from "../src/db/seed.js";
 import { setupSuite } from "./helpers.js";
 
 const s = await setupSuite();
@@ -210,8 +210,14 @@ describe("NUC", () => {
 // ---------------------------------------------------------------------------
 
 type Member = { personId: string; role: ProjectRole };
-const project = (orgId: string, code: string, members: Member[] = []) =>
-  createProject(s.owner, orgId, { code, name: `Projeto ${code}`, type: "traditional", members });
+// Fatia 3: apontamento tem exatamente um alvo; cada projeto de teste ganha uma tarefa.
+const tasks = new Map<string, string>();
+const taskOf = (projectId: string) => tasks.get(projectId)!;
+async function project(orgId: string, code: string, members: Member[] = []) {
+  const id = await createProject(s.owner, orgId, { code, name: `Projeto ${code}`, type: "traditional", members });
+  tasks.set(id, await createTask(s.owner, orgId, { projectId: id, name: `Tarefa de ${code}` }));
+  return id;
+}
 
 async function openAlerts(orgId: string, personId: string) {
   const { rows } = await s.ownerQuery(
@@ -371,7 +377,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
 
     const colab = await s.login(c);
     const e1 = await s.call(colab, "POST", "/api/time-entries", {
-      projectId: proj, workDate: "2027-01-10", hours: 8, description: "Levantamento",
+      projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 8, description: "Levantamento",
     });
     expect(e1.statusCode).toBe(201);
     expect(await costOf(orgId, e1.json().id)).toEqual({ rate: 100, cost: 800 });
@@ -386,7 +392,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
 
     expect(await costOf(orgId, e1.json().id)).toEqual({ rate: 100, cost: 800 });
 
-    const e2 = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-02-05", hours: 8 });
+    const e2 = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-02-05", hours: 8 });
     expect(e2.statusCode).toBe(201);
     expect(await costOf(orgId, e2.json().id)).toEqual({ rate: 150, cost: 1200 });
   });
@@ -396,8 +402,8 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     await s.call(pmo, "POST", "/api/rate-cards", { jobTitle: "Analista", hourlyRate: 80, validFrom: "2027-01-01" });
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
 
-    const ec = await s.call(await s.login(c), "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 2.5 });
-    const ed = await s.call(await s.login(d), "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 2.5 });
+    const ec = await s.call(await s.login(c), "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 2.5 });
+    const ed = await s.call(await s.login(d), "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 2.5 });
     expect(await costOf(orgId, ec.json().id)).toEqual({ rate: 100, cost: 250 });
     expect(await costOf(orgId, ed.json().id)).toEqual({ rate: 80, cost: 200 });
   });
@@ -406,7 +412,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     const { orgId, pmo, c, proj } = await scenario();
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
     const res = await s.call(await s.login(c), "POST", "/api/time-entries", {
-      projectId: proj, workDate: "2026-12-15", hours: 4,
+      projectId: proj, taskId: taskOf(proj), workDate: "2026-12-15", hours: 4,
     });
     expect(res.statusCode).toBe(422);
     expect(res.json()).toMatchObject({ code: "NUC-07" });
@@ -420,7 +426,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01", validTo: "2027-01-31" });
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 150, validFrom: "2027-02-01" });
     const colab = await s.login(c);
-    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 8 });
+    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 8 });
     const up = await s.call(colab, "PATCH", `/api/time-entries/${e.json().id}`, { workDate: "2027-02-10", hours: 4 });
     expect(up.statusCode).toBe(200);
     expect(await costOf(orgId, e.json().id)).toEqual({ rate: 150, cost: 600 });
@@ -430,7 +436,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     const { orgId, pmo, c, proj } = await scenario();
     const card = await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
     const colab = await s.login(c);
-    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 8 });
+    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 8 });
     // Muda valor e vigência do rate card.
     await s.call(pmo, "PATCH", `/api/rate-cards/${card.json().id}`, { hourlyRate: 130, validFrom: "2026-12-01" });
     const up = await s.call(colab, "PATCH", `/api/time-entries/${e.json().id}`, { hours: 4, description: "Revisado" });
@@ -442,7 +448,7 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     const { orgId, pmo, c, proj } = await scenario();
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
     const colab = await s.login(c);
-    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 8 });
+    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 8 });
     const up = await s.call(colab, "PATCH", `/api/time-entries/${e.json().id}`, { workDate: "2026-12-20" });
     expect(up.statusCode).toBe(422);
     expect(up.json().code).toBe("NUC-07");
@@ -454,11 +460,11 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     const { orgId, pmo, c, proj } = await scenario();
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
     const colab = await s.login(c);
-    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 8 });
+    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 8 });
     expect(e.statusCode).toBe(201);
     await s.ownerQuery(orgId, "update project set status = 'closed' where id = $1", [proj]);
 
-    const add = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-11", hours: 1 });
+    const add = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-11", hours: 1 });
     expect(add.statusCode).toBe(422);
     expect(add.json().missing).toEqual(["Projeto ativo (situação atual: Encerrado)"]);
     expect((await s.call(colab, "PATCH", `/api/time-entries/${e.json().id}`, { hours: 2 })).statusCode).toBe(422);
@@ -505,22 +511,22 @@ describe("NUC-01 permissões da fatia 2", () => {
     const colab = await s.login(c!);
 
     const forOther = await s.call(colab, "POST", "/api/time-entries", {
-      projectId: mine, personId: other!.personId, workDate: "2027-01-10", hours: 1,
+      projectId: mine, taskId: taskOf(mine), personId: other!.personId, workDate: "2027-01-10", hours: 1,
     });
     expect(forOther.statusCode).toBe(403);
     expect(forOther.json().code).toBe("NUC-01");
 
-    const notMember = await s.call(colab, "POST", "/api/time-entries", { projectId: alien, workDate: "2027-01-10", hours: 1 });
+    const notMember = await s.call(colab, "POST", "/api/time-entries", { projectId: alien, taskId: taskOf(alien), workDate: "2027-01-10", hours: 1 });
     expect(notMember.statusCode).toBe(403);
     expect(notMember.json()).toMatchObject({ code: "NUC-01", missing: ["Ser membro do projeto"] });
 
     // Nem o PMO aponta em nome de outra pessoa.
     const byPmo = await s.call(pmo, "POST", "/api/time-entries", {
-      projectId: mine, personId: c!.personId, workDate: "2027-01-10", hours: 1,
+      projectId: mine, taskId: taskOf(mine), personId: c!.personId, workDate: "2027-01-10", hours: 1,
     });
     expect(byPmo.statusCode).toBe(403);
 
-    const ok = await s.call(colab, "POST", "/api/time-entries", { projectId: mine, workDate: "2027-01-10", hours: 1 });
+    const ok = await s.call(colab, "POST", "/api/time-entries", { projectId: mine, taskId: taskOf(mine), workDate: "2027-01-10", hours: 1 });
     expect(ok.statusCode).toBe(201);
     // Editar ou arquivar apontamento alheio também é recusado.
     const otherCk = await s.login(other!);
@@ -538,7 +544,7 @@ describe("NUC-01 permissões da fatia 2", () => {
       { personId: users.manager!.personId, role: "project_manager" },
     ]);
     const colab = await s.login(c);
-    const created = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 3 });
+    const created = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 3 });
     expect(created.statusCode).toBe(201);
     expect(created.json()).not.toHaveProperty("cost");
     expect(created.json()).not.toHaveProperty("hourlyRateApplied");
@@ -583,7 +589,7 @@ describe("NUC-01 permissões da fatia 2", () => {
     const v = users.viewer!;
     await s.call(await s.login(users.pmo!), "POST", "/api/rate-cards", { personId: v.personId, hourlyRate: 50, validFrom: "2027-01-01" });
     const proj = await project(orgId, "L", [{ personId: v.personId, role: "viewer" }]);
-    const r = await s.call(await s.login(v), "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 1 });
+    const r = await s.call(await s.login(v), "POST", "/api/time-entries", { projectId: proj, taskId: taskOf(proj), workDate: "2027-01-10", hours: 1 });
     expect(r.statusCode).toBe(403);
     expect(r.json().code).toBe("NUC-01");
   });
@@ -648,7 +654,7 @@ describe("NUC-03 isolamento das tabelas da fatia 2", () => {
     const m2 = await s.call(pmoA, "POST", `/api/projects/${p1}/members`, { personId: c, role: "team_member", allocationPct: 80 });
     expect(m2.json().warnings).toHaveLength(1);
     const entry = await s.call(await s.login(a.users.contributor!), "POST", "/api/time-entries", {
-      projectId: p1, workDate: "2027-01-10", hours: 1,
+      projectId: p1, taskId: taskOf(p1), workDate: "2027-01-10", hours: 1,
     });
     expect(entry.statusCode).toBe(201);
 

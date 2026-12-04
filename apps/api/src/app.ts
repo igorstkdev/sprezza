@@ -16,6 +16,8 @@ import { projectRoutes } from "./routes/projects.js";
 import { correctionRoutes } from "./routes/corrections.js";
 import { auditRoutes } from "./routes/audit.js";
 import { absenceRoutes, alertRoutes, memberRoutes, rateCardRoutes, timeEntryRoutes } from "./routes/slice2.js";
+import { simpleProjectRoutes, simpleStatusRoutes } from "./routes/simple.js";
+import { scheduleDailySweep } from "./services/sweep-service.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -36,6 +38,8 @@ export interface AppOptions {
   logger?: boolean;
   /** Arquivo do log de acesso; sem ele, não grava (testes). */
   accessLogPath?: string;
+  /** Agenda a varredura diária (SIM-03, SIM-04). Desligada nos testes. */
+  dailySweep?: boolean;
 }
 
 export interface AppDeps {
@@ -106,7 +110,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       });
     }
     if (pgCode === "23505") {
-      return reply.status(409).send({ code: "VALIDATION", message: "Já existe um registro com estes dados.", missing: [] });
+      const UNIQUE: Record<string, string> = {
+        project_org_code_uq: "Código do projeto ainda não usado na organização",
+        simple_task_status_name_uq: "Nome de status ainda não usado",
+        person_org_email_uq: "E-mail ainda não usado por outra pessoa",
+        app_user_username_uq: "Nome de usuário ainda não usado",
+      };
+      const hint = (pgErr.constraint && UNIQUE[pgErr.constraint]) || "Valor ainda não usado em outro registro";
+      return reply.status(409).send({ code: "VALIDATION", message: "Já existe um registro com estes dados.", missing: [hint] });
     }
     if (pgCode && ["22P02", "22007", "22008", "22003", "23502", "23503", "23514"].includes(pgCode)) {
       // Valor com tipo ou formato inválido (uuid, data, número, referência).
@@ -133,5 +144,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(absenceRoutes(deps), { prefix: "/api/absences" });
   await app.register(timeEntryRoutes(deps), { prefix: "/api/time-entries" });
   await app.register(alertRoutes(deps), { prefix: "/api/alerts" });
+  await app.register(simpleProjectRoutes(deps), { prefix: "/api/projects" });
+  await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
+  if (opts.dailySweep) {
+    const stop = scheduleDailySweep(db, app.log);
+    app.addHook("onClose", async () => stop());
+  }
   return app;
 }

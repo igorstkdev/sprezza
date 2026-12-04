@@ -23,3 +23,5 @@ export const USERS = {
 export const COLAB_NAME = "Clara Colaboradora";
 export const PROJECTS = { horas: "E2E-A", outro: "E2E-B" } as const;
 export const FREE_PERSON = "Pessoa Sem Usuário";
+/** Fatia 3: tarefas semeadas nos projetos da fatia 2. */
+export const TASK_NAMES = { horas: "Tarefa de horas", outro: "Tarefa do outro" } as const;

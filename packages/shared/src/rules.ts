@@ -22,6 +22,11 @@ export const RULES = {
   "USR-05": "Usuário só vê projetos em que é membro, salvo PMO e Leitor com escopo",
   "USR-06": "Usuário desativado não ocupa papel obrigatório em projeto ativo",
   "USR-07": "Senha mínima de 10 caracteres; bloqueio de 15 min após 5 falhas",
+  "SIM-01": "Término não pode ser anterior ao início",
+  "SIM-02": "Tarefa com dependência é empurrada quando a antecessora atrasa",
+  "SIM-03": "Tarefa vencida e não concluída gera alerta ao responsável e ao gestor",
+  "SIM-04": "Projeto Simples entra no portfólio com saúde calculada por prazo",
+  "SIM-05": "Promoção para Tradicional preserva histórico e auditoria",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

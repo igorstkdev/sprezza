@@ -1,7 +1,7 @@
 // Recria o banco sprezza_e2e do zero, aplica as migrações e cria os dados dos fluxos.
 import pg from "pg";
 import { runMigrations } from "../apps/api/src/db/migrate.js";
-import { createOrg, createPerson, createProject, createUser } from "../apps/api/src/db/seed.js";
+import { createOrg, createPerson, createProject, createTask, createUser } from "../apps/api/src/db/seed.js";
 import {
   APP_URL,
   COLAB_NAME,
@@ -11,6 +11,7 @@ import {
   OWNER_URL,
   PASSWORD,
   PROJECTS,
+  TASK_NAMES,
   TEMP_PASSWORD,
   USERS,
 } from "./env.js";
@@ -38,7 +39,7 @@ const user = (username: string, name: string, role: "pmo" | "manager" | "contrib
 await user(USERS.pmo, "Paula PMO E2E", "pmo");
 const gestor = await user(USERS.gestor, "Gustavo Gestor E2E", "manager");
 const colab = await user(USERS.colab, COLAB_NAME, "contributor");
-await createProject(pool, org, {
+const projetoHoras = await createProject(pool, org, {
   code: PROJECTS.horas,
   name: "Projeto de horas",
   type: "traditional",
@@ -47,11 +48,14 @@ await createProject(pool, org, {
     { personId: colab.personId, role: "team_member" },
   ],
 });
-await createProject(pool, org, {
+const projetoOutro = await createProject(pool, org, {
   code: PROJECTS.outro,
   name: "Outro projeto",
   type: "simple",
   members: [{ personId: colab.personId, role: "member", allocationPct: 60 }],
 });
+// Fatia 3: horas exigem tarefa; cada projeto do fluxo de horas tem ao menos uma.
+await createTask(pool, org, { projectId: projetoHoras, name: TASK_NAMES.horas });
+await createTask(pool, org, { projectId: projetoOutro, name: TASK_NAMES.outro });
 await pool.end();
 console.log("Banco e2e pronto.");

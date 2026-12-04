@@ -34,6 +34,12 @@ export async function createOrg(pool: pg.Pool, name: string): Promise<string> {
     await c.query("select set_config('app.org_id', $1, true)", [id]);
     await c.query("insert into org_policy default values");
     await c.query("insert into work_calendar default values");
+    // Status padrão do Simples (§6.1); o PMO acrescenta os seus.
+    await c.query(
+      `insert into simple_task_status (name, category, position, is_default) values
+         ('Não iniciada', 'not_started', 0, true), ('Em andamento', 'in_progress', 1, false),
+         ('Concluída', 'completed', 2, false), ('Cancelada', 'cancelled', 3, false)`,
+    );
     await c.query("COMMIT");
     return id;
   } catch (e) {
@@ -154,4 +160,27 @@ export function addViewerScope(pool: pg.Pool, orgId: string, userId: string, pro
   return inOrg(pool, orgId, (c) =>
     c.query("insert into viewer_scope (user_id, project_id) values ($1, $2)", [userId, projectId]),
   );
+}
+
+/** Tarefa gravada direto no banco (alvo de apontamento nos testes e no seed). */
+export function createTask(
+  pool: pg.Pool,
+  orgId: string,
+  t: { projectId: string; name: string; code?: string; plannedStart?: string; plannedFinish?: string; responsiblePersonId?: string },
+): Promise<string> {
+  // Roda como dono do banco (sem RLS): o status padrão é filtrado pela org à mão.
+  return inOrg(pool, orgId, async (c) => {
+    const r = await c.query<{ id: string }>(
+      `insert into task (project_id, code, name, status, simple_status_id, rank, planned_start, planned_finish, responsible_person_id)
+       values ($1,
+               coalesce($2, (select (count(*) + 1)::text from task where project_id = $1)),
+               $3, 'not_started',
+               (select id from simple_task_status where is_default and archived_at is null and org_id = app_org_id()),
+               lpad((select count(*) + 1 from task where project_id = $1)::text, 6, '0'),
+               $4, $5, $6)
+       returning id`,
+      [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null],
+    );
+    return r.rows[0]!.id;
+  });
 }

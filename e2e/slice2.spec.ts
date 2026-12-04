@@ -1,7 +1,7 @@
 // Fluxo da fatia 2: rate card → apontamento → custo (NUC-07) e alocação com
 // aviso de sobrecarga (NUC-06). Dados em e2e/prepare-db.ts.
 import { expect, test, type Page } from "@playwright/test";
-import { COLAB_NAME, PASSWORD, PROJECTS, USERS } from "./env";
+import { COLAB_NAME, PASSWORD, PROJECTS, TASK_NAMES, USERS } from "./env";
 
 async function login(page: Page, username: string) {
   await page.goto("/entrar");
@@ -43,6 +43,7 @@ test("NUC-07 PMO cadastra o valor/hora, a colaboradora aponta e o PMO vê o cust
   await colab.getByRole("button", { name: "Apontar horas" }).click();
   const hours = colab.getByRole("dialog", { name: "Apontar horas" });
   await hours.getByRole("combobox", { name: "Projeto" }).selectOption({ label: `${PROJECTS.horas} · Projeto de horas` });
+  await hours.getByRole("combobox", { name: "Tarefa" }).selectOption({ label: `1 · ${TASK_NAMES.horas}` });
   await hours.getByLabel(/^Data\*?$/).fill("2026-11-10");
   await hours.getByLabel(/^Horas\*?$/).fill("8");
   await hours.getByRole("button", { name: "Apontar" }).click();

@@ -4,12 +4,12 @@
 //
 // Decisões do Igor (03/12/2026): cada pessoa aponta só as próprias horas, em
 // projeto do qual é membro; sem valor/hora vigente o apontamento é recusado
-// (422 NUC-07); valor/hora e custo só o PMO vê; nesta fatia o alvo (tarefa,
-// item, cartão) é opcional — "exatamente um alvo" entra na fatia 3.
+// (422 NUC-07); valor/hora e custo só o PMO vê. Desde a fatia 3 o apontamento
+// tem exatamente um alvo: por ora a tarefa, do mesmo projeto.
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { can, type TimeEntryInput, type TimeEntryUpdate } from "@sprezza/shared";
+import { can, timeEntryInputSchema, type TimeEntryUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { person, project, timeEntry } from "../db/schema.js";
+import { person, project, task, timeEntry } from "../db/schema.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { resolveRate } from "./rate-card-service.js";
@@ -22,6 +22,8 @@ const columns = {
   projectName: project.name,
   personId: timeEntry.personId,
   personName: person.name,
+  taskId: timeEntry.taskId,
+  taskName: task.name,
   workDate: timeEntry.workDate,
   hours: timeEntry.hours,
   description: timeEntry.description,
@@ -43,6 +45,7 @@ function select(tx: Tx, where: SQL | undefined) {
     .from(timeEntry)
     .innerJoin(project, eq(project.id, timeEntry.projectId))
     .innerJoin(person, eq(person.id, timeEntry.personId))
+    .leftJoin(task, eq(task.id, timeEntry.taskId))
     .where(and(isNull(timeEntry.archivedAt), where))
     .orderBy(desc(timeEntry.workDate), desc(timeEntry.createdAt));
 }
@@ -106,16 +109,30 @@ function assertNotViewer(auth: AuthCtx) {
   }
 }
 
-export function createTimeEntry(db: Db, auth: AuthCtx, input: TimeEntryInput) {
+/** O alvo é uma tarefa ativa do mesmo projeto. */
+async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
+  const r = await tx.execute(
+    sql`select 1 from task where id = ${taskId} and project_id = ${projectId} and archived_at is null`,
+  );
+  if (!r.rows.length) {
+    throw new RuleError(422, "VALIDATION", "A tarefa não é deste projeto.", ["Tarefa ativa do projeto do apontamento"]);
+  }
+}
+
+/** Permissão antes da validação (NUC-01): o Leitor recebe 403, não 422. */
+export function createTimeEntry(db: Db, auth: AuthCtx, body: unknown) {
   assertNotViewer(auth);
+  const input = timeEntryInputSchema.parse(body);
   if (input.personId && input.personId !== auth.personId) throw ownOnly();
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertMember(tx, auth, input.projectId);
+    await assertTaskOf(tx, input.projectId, input.taskId);
     const rate = await resolveRate(tx, auth.personId, input.workDate);
     const [r] = await tx
       .insert(timeEntry)
       .values({
         projectId: input.projectId,
+        taskId: input.taskId,
         personId: auth.personId,
         workDate: input.workDate,
         description: input.description ?? null,
@@ -137,6 +154,10 @@ export function updateTimeEntry(db: Db, auth: AuthCtx, id: string, input: TimeEn
     if (cur.personId !== auth.personId) throw ownOnly();
     await assertProjectActive(tx, cur.projectId!);
     const row: Record<string, unknown> = {};
+    if (input.taskId !== undefined && input.taskId !== cur.taskId) {
+      await assertTaskOf(tx, cur.projectId!, input.taskId);
+      row.taskId = input.taskId;
+    }
     if (input.description !== undefined) row.description = input.description ?? null;
     const dateChanged = input.workDate !== undefined && input.workDate !== cur.workDate;
     if (dateChanged || input.hours !== undefined) {

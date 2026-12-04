@@ -12,6 +12,7 @@ import { SelectField, TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { useToast } from "../components/Toast";
 import { t } from "../i18n/pt-BR";
+import type { TaskDto } from "../lib/tasks";
 import type { Project } from "./ProjectsPage";
 import type { TimeEntry } from "./ProjectDetailPage";
 
@@ -46,6 +47,7 @@ export function MyHoursPage() {
           </span>
         ),
       },
+      { header: t.hours.task, accessorKey: "taskName", cell: (c) => String(c.getValue() ?? "") },
       { header: t.hours.description, accessorKey: "description", cell: (c) => <span className="text-text-muted">{String(c.getValue() ?? "")}</span> },
       { header: () => <span className="block text-right">{t.hours.hours}</span>, accessorKey: "hours", cell: (c) => <span className="num block text-right">{fmtNum(String(c.getValue()))}</span> },
       ...(withCost
@@ -105,6 +107,12 @@ function EntryDialog({ entry, onClose }: { entry: TimeEntry | null; onClose: () 
   const toast = useToast();
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("GET", "/api/projects"), enabled: !entry });
   const [projectId, setProjectId] = useState("");
+  const [taskId, setTaskId] = useState("");
+  const tasks = useQuery({
+    queryKey: ["tasks", projectId],
+    queryFn: () => api<TaskDto[]>("GET", `/api/projects/${projectId}/tasks`),
+    enabled: !entry && projectId !== "",
+  });
   const [workDate, setWorkDate] = useState(entry?.workDate ?? todayIso());
   const [hours, setHours] = useState(entry ? String(Number(entry.hours)) : "");
   const [description, setDescription] = useState(entry?.description ?? "");
@@ -116,7 +124,7 @@ function EntryDialog({ entry, onClose }: { entry: TimeEntry | null; onClose: () 
       if (entry) {
         await api("PATCH", `/api/time-entries/${entry.id}`, { workDate, hours: Number(hours), description });
       } else {
-        await api("POST", "/api/time-entries", { projectId, workDate, hours: Number(hours), ...(description ? { description } : {}) });
+        await api("POST", "/api/time-entries", { projectId, taskId, workDate, hours: Number(hours), ...(description ? { description } : {}) });
       }
       toast(t.common.saved);
       void qc.invalidateQueries({ queryKey: ["time-entries"] });
@@ -133,10 +141,26 @@ function EntryDialog({ entry, onClose }: { entry: TimeEntry | null; onClose: () 
           <SelectField
             label={t.hours.project}
             value={projectId}
-            onChange={(e) => setProjectId(e.target.value)}
+            onChange={(e) => {
+              setProjectId(e.target.value);
+              setTaskId("");
+            }}
             required
             options={[{ value: "", label: t.hours.chooseProject }, ...(projects.data ?? []).map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }))]}
           />
+        )}
+        {!entry && (
+          <>
+            <SelectField
+              label={t.hours.task}
+              value={taskId}
+              onChange={(e) => setTaskId(e.target.value)}
+              required
+              disabled={!projectId}
+              options={[{ value: "", label: t.hours.chooseTask }, ...(tasks.data ?? []).map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))]}
+            />
+            {projectId && tasks.data && tasks.data.length === 0 && <p className="m-0 -mt-2 text-caption text-text-muted">{t.hours.noTasks}</p>}
+          </>
         )}
         <TextField label={t.hours.date} type="date" value={workDate} onChange={(e) => setWorkDate(e.target.value)} required />
         <TextField label={t.hours.hours} type="number" step="0.25" min="0.25" value={hours} onChange={(e) => setHours(e.target.value)} required />

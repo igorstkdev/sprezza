@@ -18,6 +18,19 @@ import { RuleError, notFound } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
 import { assertManagesProject, getProject } from "./project-service.js";
+import { evaluateOverdue, orgToday } from "./simple-rules-service.js";
+
+/**
+ * SIM-03: o dono do alerta de tarefa sem responsável é o Responsável do
+ * projeto. Mudar os membros reavalia os alertas abertos do projeto.
+ */
+async function refreshOverdueOwners(tx: Tx, projectId: string) {
+  const r = await tx.execute<{ id: string } & Record<string, unknown>>(
+    sql`select entity_id as id from alert
+        where rule_code = 'SIM-03' and project_id = ${projectId} and resolved_at is null and archived_at is null`,
+  );
+  if (r.rows.length) await evaluateOverdue(tx, r.rows.map((x) => x.id), await orgToday(tx));
+}
 
 const columns = {
   id: projectMember.id,
@@ -135,6 +148,7 @@ export function addMember(db: Db, auth: AuthCtx, projectId: string, input: Membe
       id = r!.id;
     }
     const warnings = await evaluateOverload(tx, input.personId);
+    await refreshOverdueOwners(tx, projectId);
     return { member: await getOne(tx, projectId, id), warnings };
   });
 }
@@ -151,6 +165,7 @@ export function updateMember(db: Db, auth: AuthCtx, projectId: string, id: strin
     assertPeriod(row.startDate !== undefined ? row.startDate : cur.startDate, row.endDate !== undefined ? row.endDate : cur.endDate);
     if (Object.keys(row).length) await tx.update(projectMember).set(row).where(eq(projectMember.id, id));
     const warnings = await evaluateOverload(tx, cur.personId);
+    await refreshOverdueOwners(tx, projectId);
     return { member: await getOne(tx, projectId, id), warnings };
   });
 }
@@ -163,6 +178,7 @@ export function archiveMember(db: Db, auth: AuthCtx, projectId: string, id: stri
     const cur = await getOne(tx, projectId, id);
     await tx.update(projectMember).set({ archivedAt: sql`now()` }).where(eq(projectMember.id, id));
     const warnings = await evaluateOverload(tx, cur.personId);
+    await refreshOverdueOwners(tx, projectId);
     return { id, archived: true, warnings };
   });
 }

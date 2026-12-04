@@ -14,6 +14,10 @@ import { SelectField, TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { WarningPanel } from "../components/WarningPanel";
 import { StatusPill } from "../components/StatusPill";
+import { TaskGrid } from "../components/TaskGrid";
+import { GanttChart } from "../components/GanttChart";
+import { ImportDialog } from "../components/ImportDialog";
+import { useSimpleStatuses, useTasks } from "../lib/tasks";
 import { useToast } from "../components/Toast";
 import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
@@ -43,12 +47,115 @@ export interface TimeEntry {
   workDate: string;
   hours: string;
   description: string | null;
+  taskId?: string | null;
+  taskName?: string | null;
   hourlyRateApplied?: string | null;
   cost?: string | null;
 }
 
 export function ProjectDetailPage() {
   const { id = "" } = useParams();
+  const project = useQuery({ queryKey: ["projects", id], queryFn: () => api<Project>("GET", `/api/projects/${id}`) });
+
+  const p = project.data;
+  return (
+    <>
+      <Link to="/projetos" className="text-label text-text-muted hover:text-text w-fit">
+        {t.projects2.back}
+      </Link>
+      <PageHeader
+        title={p ? p.name : t.common.loading}
+        subtitle={p ? `${p.code} · ${t.projects.types[p.type] ?? p.type}` : undefined}
+        actions={p ? <StatusPill tone={p.status === "active" ? "accent" : "neutral"}>{t.projects.statuses[p.status]}</StatusPill> : undefined}
+      />
+      {project.error && <BlockedPanel error={asRuleError(project.error)} />}
+      {p &&
+        (p.type === "simple" ? (
+          <SimpleProject projectId={id} />
+        ) : (
+          <>
+            <MembersPanel projectId={id} />
+            <ProjectHours projectId={id} />
+          </>
+        ))}
+    </>
+  );
+}
+
+type Tab = "grid" | "gantt" | "members" | "hours";
+const TABS: Tab[] = ["grid", "gantt", "members", "hours"];
+
+/** Projeto Simples: Grade · Gantt · Membros · Horas. Só exibe e chama a API. */
+function SimpleProject({ projectId }: { projectId: string }) {
+  const [tab, setTab] = useState<Tab>("grid");
+  const [error, setError] = useState<RuleErrorBody | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  const tasks = useTasks(projectId);
+  const statuses = useSimpleStatuses();
+  const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
+  const labels: Record<Tab, string> = { grid: t.simpleTabs.grid, gantt: t.simpleTabs.gantt, members: t.simpleTabs.members, hours: t.simpleTabs.hours };
+
+  return (
+    <>
+      <div role="tablist" aria-label={t.simpleTabs.label} className="flex gap-1 border-b border-border">
+        {TABS.map((k, i) => (
+          <button
+            key={k}
+            id={`tab-${k}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            aria-controls={`panel-${k}`}
+            tabIndex={tab === k ? 0 : -1}
+            onClick={() => setTab(k)}
+            onKeyDown={(e) => {
+              const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+              if (!d) return;
+              const next = TABS[(i + d + TABS.length) % TABS.length]!;
+              setTab(next);
+              document.getElementById(`tab-${next}`)?.focus();
+            }}
+            className="h-10 px-4 -mb-px bg-transparent border-0 border-b-2 border-transparent text-body text-text-muted cursor-pointer transition-colors duration-150 ease-out hover:text-text aria-selected:text-accent aria-selected:border-accent aria-selected:font-medium"
+          >
+            {labels[k]}
+          </button>
+        ))}
+      </div>
+      <WarningPanel messages={warnings} />
+      {error && <BlockedPanel error={error} />}
+      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="flex flex-col gap-6">
+        {(tab === "grid" || tab === "gantt") && tasks.error && <BlockedPanel error={asRuleError(tasks.error)} />}
+        {tab === "grid" && tasks.data && statuses.data && (
+          <TaskGrid
+            projectId={projectId}
+            tasks={tasks.data}
+            statuses={statuses.data}
+            persons={persons.data ?? []}
+            onError={setError}
+            onWarning={setWarnings}
+            onImport={() => setImporting(true)}
+          />
+        )}
+        {tab === "gantt" && tasks.data && <GanttChart tasks={tasks.data} />}
+        {tab === "members" && <MembersPanel projectId={projectId} />}
+        {tab === "hours" && <ProjectHours projectId={projectId} />}
+      </div>
+      {importing && (
+        <ImportDialog
+          projectId={projectId}
+          onClose={() => setImporting(false)}
+          onImported={(adjusted) => {
+            setError(null);
+            setWarnings(adjusted > 0 ? [t.simple.adjustedCount(adjusted)] : []);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function MembersPanel({ projectId: id }: { projectId: string }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { can } = useSession();
@@ -56,7 +163,6 @@ export function ProjectDetailPage() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [editing, setEditing] = useState<Member | "new" | null>(null);
 
-  const project = useQuery({ queryKey: ["projects", id], queryFn: () => api<Project>("GET", `/api/projects/${id}`) });
   const members = useQuery({ queryKey: ["members", id], queryFn: () => api<Member[]>("GET", `/api/projects/${id}/members`) });
 
   const remove = useMutation({
@@ -113,19 +219,8 @@ export function ProjectDetailPage() {
     [canManage, remove],
   );
 
-  const p = project.data;
   return (
     <>
-      <Link to="/projetos" className="text-label text-text-muted hover:text-text w-fit">
-        {t.projects2.back}
-      </Link>
-      <PageHeader
-        title={p ? p.name : t.common.loading}
-        subtitle={p ? `${p.code} · ${t.projects.types[p.type] ?? p.type}` : undefined}
-        actions={p ? <StatusPill tone={p.status === "active" ? "accent" : "neutral"}>{t.projects.statuses[p.status]}</StatusPill> : undefined}
-      />
-      {project.error && <BlockedPanel error={asRuleError(project.error)} />}
-
       <div className="flex items-end justify-between">
         <h2 className="m-0 text-subtitle">{t.projects2.members}</h2>
         {canManage && (
@@ -138,8 +233,6 @@ export function ProjectDetailPage() {
       {error && <BlockedPanel error={error} />}
       {members.error && <BlockedPanel error={asRuleError(members.error)} />}
       {members.data && <DataGrid data={members.data} columns={columns} empty={t.projects2.noMembers} />}
-
-      <ProjectHours projectId={id} />
 
       {editing && (
         <MemberDialog
@@ -242,6 +335,7 @@ function ProjectHours({ projectId }: { projectId: string }) {
     () => [
       { header: t.hours.date, accessorKey: "workDate", cell: (c) => <span className="num">{fmtDate(String(c.getValue()))}</span> },
       { header: t.hours.person, accessorKey: "personName" },
+      { header: t.hours.task, accessorKey: "taskName", cell: (c) => String(c.getValue() ?? "") },
       { header: t.hours.description, accessorKey: "description", cell: (c) => <span className="text-text-muted">{String(c.getValue() ?? "")}</span> },
       { header: () => <span className="block text-right">{t.hours.hours}</span>, accessorKey: "hours", cell: (c) => <span className="num block text-right">{fmtNum(String(c.getValue()))}</span> },
       ...(withCost

@@ -13,6 +13,7 @@ import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { RateCardsPage } from "./pages/RateCardsPage";
 import { MyHoursPage } from "./pages/MyHoursPage";
 import { UsersPage } from "./pages/UsersPage";
+import { SimpleStatusesPage } from "./pages/SimpleStatusesPage";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
@@ -46,6 +47,7 @@ export function App() {
             <Route path="pessoas/:id" element={<PersonDetailPage />} />
             <Route path="horas" element={<MyHoursPage />} />
             {can("viewCosts") && <Route path="valores-hora" element={<RateCardsPage />} />}
+            {can("manageSimpleStatuses") && <Route path="status-simples" element={<SimpleStatusesPage />} />}
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

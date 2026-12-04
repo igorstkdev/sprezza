@@ -77,3 +77,18 @@ export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
   contributor: "Colaborador",
   viewer: "Leitor",
 };
+
+// ---------- tarefas e saúde (fatia 3) ----------
+/** Categoria do status da tarefa. No Simples, o status com nome próprio pertence a uma delas. */
+export const TASK_STATUSES = ["not_started", "in_progress", "completed", "cancelled"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
+  not_started: "Não iniciada",
+  in_progress: "Em andamento",
+  completed: "Concluída",
+  cancelled: "Cancelada",
+};
+export const TASK_KINDS = ["task", "milestone"] as const;
+export const DEPENDENCY_TYPES = ["fs", "ss", "ff", "sf"] as const;
+export const HEALTH_LEVELS = ["green", "amber", "red", "n_a"] as const;
+export type HealthLevel = (typeof HEALTH_LEVELS)[number];

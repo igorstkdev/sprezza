@@ -23,6 +23,8 @@ export const CAPABILITIES = {
   /** Alertas: PMO todos; Gestor os das pessoas dos seus projetos. */
   viewAlerts: ["pmo", "manager"],
   createProject: ["pmo", "manager"],
+  /** Status configuráveis do Simples (§6.1): só o PMO. */
+  manageSimpleStatuses: ["pmo"],
   viewFullPortfolio: ["pmo"],
   /** Gestor vê só a auditoria dos seus projetos (checado por projeto). */
   viewAudit: ["admin", "pmo", "manager"],
