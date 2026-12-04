@@ -450,6 +450,22 @@ describe("NUC-07 custo de horas pelo valor/hora vigente", () => {
     expect(rows[0]!.d).toBe("2027-01-10");
   });
 
+  test("NUC-07 horas só em projeto ativo: encerrado ou cancelado recusa apontar, editar e arquivar", async () => {
+    const { orgId, pmo, c, proj } = await scenario();
+    await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
+    const colab = await s.login(c);
+    const e = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-10", hours: 8 });
+    expect(e.statusCode).toBe(201);
+    await s.ownerQuery(orgId, "update project set status = 'closed' where id = $1", [proj]);
+
+    const add = await s.call(colab, "POST", "/api/time-entries", { projectId: proj, workDate: "2027-01-11", hours: 1 });
+    expect(add.statusCode).toBe(422);
+    expect(add.json().missing).toEqual(["Projeto ativo (situação atual: Encerrado)"]);
+    expect((await s.call(colab, "PATCH", `/api/time-entries/${e.json().id}`, { hours: 2 })).statusCode).toBe(422);
+    expect((await s.call(colab, "DELETE", `/api/time-entries/${e.json().id}`)).statusCode).toBe(422);
+    expect(await costOf(orgId, e.json().id)).toEqual({ rate: 100, cost: 800 });
+  });
+
   test("NUC-07 vigências sobrepostas para a mesma pessoa são recusadas", async () => {
     const { pmo, c } = await scenario();
     await s.call(pmo, "POST", "/api/rate-cards", { personId: c.personId, hourlyRate: 100, validFrom: "2027-01-01" });
@@ -605,6 +621,16 @@ describe("NUC-01 permissões da fatia 2", () => {
       const r = await s.call(await s.login(users[role]!), "POST", "/api/absences", body);
       expect(r.statusCode, role).toBe(201);
     }
+
+    // Decisão do Igor (03/12/2026): todos veem o período; o motivo, só quem mantém.
+    for (const role of ["contributor", "viewer"] as const) {
+      const r = await s.call(await s.login(users[role]!), "GET", "/api/absences");
+      expect(r.statusCode, role).toBe(200);
+      expect(r.json()).toHaveLength(3);
+      expect(r.json().every((a: { reason: unknown; startDate: string }) => a.reason === null && a.startDate === "2027-07-01")).toBe(true);
+    }
+    const pmoList = await s.call(await s.login(users.pmo!), "GET", "/api/absences");
+    expect(pmoList.json()[0].reason).toBe("vacation");
   });
 });
 

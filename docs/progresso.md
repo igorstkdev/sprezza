@@ -82,6 +82,9 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 03/12/2026 | NUC-06: alerta persistido em `alert`, um aberto por pessoa, não bloqueia, resolve quando a soma volta a ≤ 100%; ausência fica fora (mapa de capacidade, fatia 9) |
 | 03/12/2026 | Horas: cada pessoa aponta só as próprias, em projeto do qual é membro. Alocação: PMO e Gestor Gerente/Responsável do projeto. Ausência: Admin, PMO, Gestor. Valor/hora e custo: só PMO vê (inclusive na auditoria) |
 
+| 03/12/2026 | Ausências: todos os perfis veem o período; o motivo só Admin, PMO e Gestor (para os demais `reason` vem nulo e a tela mostra "Ausente") (teste NUC-01) |
+| 03/12/2026 | Horas só em projeto ativo: apontar, editar ou arquivar apontamento de projeto encerrado ou cancelado é recusado com 422, missing "Projeto ativo (situação atual: …)" (teste NUC-07) |
+
 Escolhas de implementação da fatia 2 (sem regra nova, para revisão):
 - O cargo usado no rate card é o `job_title` atual da pessoa.
 - Mudar a data do apontamento busca a taxa vigente na nova data; mudar só as horas mantém a taxa congelada.
@@ -98,10 +101,7 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-1. **Leitura de ausências:** hoje todos os perfis consultam as ausências, com o motivo (férias, licença, outro), seguindo a regra de Pessoas. Restringir a leitura ou ocultar o motivo para Colaborador e Leitor?
-2. **Apontamento em projeto encerrado ou cancelado:** hoje só se exige ser membro (não arquivado). Recusar quando o projeto não está `active`?
-
-(As 7 perguntas da revisão da fatia 1 foram respondidas em 03/12/2026.)
+Nenhuma. As 2 perguntas da fatia 2 foram respondidas em 03/12/2026 (tabela de decisões acima).
 
 ### Revisão do spec-reviewer (03/12/2026)
 

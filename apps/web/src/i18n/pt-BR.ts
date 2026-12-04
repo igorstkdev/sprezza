@@ -146,6 +146,7 @@ export const t = {
     noAbsences: "Nenhuma ausência cadastrada.",
     newAbsence: "Nova ausência",
     reason: "Motivo",
+    absent: "Ausente",
     start: "Início",
     end: "Fim",
     create: "Cadastrar ausência",

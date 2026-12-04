@@ -1,8 +1,8 @@
 // Ausência (§2.1): pessoa, período, motivo. Reduz a capacidade (mapa de
 // capacidade na fatia 9; fora da NUC-06 por decisão do Igor, 03/12/2026).
-// Admin, PMO e Gestor mantêm, como Pessoas; todos os perfis consultam.
+// Admin, PMO e Gestor mantêm, como Pessoas; todos os perfis consultam o período.
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import type { AbsenceInput } from "@sprezza/shared";
+import { can, type AbsenceInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { absence, person } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
@@ -27,15 +27,21 @@ async function getOne(tx: Tx, id: string) {
   return r;
 }
 
+/**
+ * Decisão do Igor (03/12/2026): todos veem o período; o motivo só quem mantém
+ * ausências (Admin, PMO, Gestor). Para os demais, `reason` vem nulo.
+ */
 export function listAbsences(db: Db, auth: AuthCtx, f: { personId?: string | undefined } = {}) {
-  return withTx(db, dbCtx(auth), (tx) =>
-    tx
+  const showReason = can(auth.role, "manageAbsences");
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const rows = await tx
       .select(columns)
       .from(absence)
       .innerJoin(person, eq(person.id, absence.personId))
       .where(and(isNull(absence.archivedAt), f.personId ? eq(absence.personId, f.personId) : undefined))
-      .orderBy(asc(absence.startDate)),
-  );
+      .orderBy(asc(absence.startDate));
+    return showReason ? rows : rows.map((r) => ({ ...r, reason: null }));
+  });
 }
 
 export function createAbsence(db: Db, auth: AuthCtx, input: AbsenceInput) {

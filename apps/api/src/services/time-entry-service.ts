@@ -56,9 +56,23 @@ async function getOne(tx: Tx, id: string): Promise<Row> {
 const ownOnly = () =>
   new RuleError(403, "NUC-01", "Cada pessoa aponta só as próprias horas.", ["Ser a pessoa do apontamento"]);
 
+const STATUS_LABEL: Record<string, string> = { active: "Ativo", closed: "Encerrado", cancelled: "Cancelado" };
+
+/**
+ * Decisão do Igor (03/12/2026): horas só em projeto ativo — apontar, editar e
+ * arquivar apontamento de projeto encerrado ou cancelado é recusado.
+ */
+function assertActive(status: string) {
+  if (status !== "active") {
+    throw new RuleError(422, "VALIDATION", "O projeto não está ativo: não aceita horas.", [
+      `Projeto ativo (situação atual: ${STATUS_LABEL[status] ?? status})`,
+    ]);
+  }
+}
+
 async function assertMember(tx: Tx, auth: AuthCtx, projectId: string) {
-  const r = await tx.execute<{ member: boolean } & Record<string, unknown>>(
-    sql`select exists (select 1 from project_member m
+  const r = await tx.execute<{ member: boolean; status: string } & Record<string, unknown>>(
+    sql`select p.status::text as status, exists (select 1 from project_member m
           where m.project_id = p.id and m.person_id = ${auth.personId} and m.archived_at is null) as member
         from project p where p.id = ${projectId} and p.archived_at is null`,
   );
@@ -66,6 +80,14 @@ async function assertMember(tx: Tx, auth: AuthCtx, projectId: string) {
   if (!r.rows[0].member) {
     throw new RuleError(403, "NUC-01", "Só aponta horas quem é membro do projeto.", ["Ser membro do projeto"]);
   }
+  assertActive(r.rows[0].status);
+}
+
+async function assertProjectActive(tx: Tx, projectId: string) {
+  const r = await tx.execute<{ status: string } & Record<string, unknown>>(
+    sql`select status::text as status from project where id = ${projectId}`,
+  );
+  assertActive(r.rows[0]?.status ?? "");
 }
 
 /** NUC-07: congela a taxa vigente na data e calcula o custo no servidor. */
@@ -113,6 +135,7 @@ export function updateTimeEntry(db: Db, auth: AuthCtx, id: string, input: TimeEn
   return withTx(db, dbCtx(auth), async (tx) => {
     const cur = await getOne(tx, id);
     if (cur.personId !== auth.personId) throw ownOnly();
+    await assertProjectActive(tx, cur.projectId!);
     const row: Record<string, unknown> = {};
     if (input.description !== undefined) row.description = input.description ?? null;
     const dateChanged = input.workDate !== undefined && input.workDate !== cur.workDate;
@@ -131,6 +154,7 @@ export function archiveTimeEntry(db: Db, auth: AuthCtx, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const cur = await getOne(tx, id);
     if (cur.personId !== auth.personId) throw ownOnly();
+    await assertProjectActive(tx, cur.projectId!);
     await tx.update(timeEntry).set({ archivedAt: sql`now()` }).where(eq(timeEntry.id, id));
     return { id, archived: true };
   });

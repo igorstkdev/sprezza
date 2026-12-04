@@ -24,7 +24,7 @@ interface Absence {
   personName: string;
   startDate: string;
   endDate: string;
-  reason: string;
+  reason: string | null;
 }
 
 export function PersonDetailPage() {
@@ -52,7 +52,7 @@ export function PersonDetailPage() {
   const canManage = can("manageAbsences");
   const columns = useMemo<ColumnDef<Absence, unknown>[]>(
     () => [
-      { header: t.persons2.reason, accessorKey: "reason", cell: (c) => t.absenceReasons[String(c.getValue())] },
+      { header: t.persons2.reason, accessorKey: "reason", cell: (c) => (c.getValue() == null ? t.persons2.absent : t.absenceReasons[String(c.getValue())]) },
       { header: t.persons2.start, accessorKey: "startDate", cell: (c) => <span className="num">{fmtDate(String(c.getValue()))}</span> },
       { header: t.persons2.end, accessorKey: "endDate", cell: (c) => <span className="num">{fmtDate(String(c.getValue()))}</span> },
       ...(canManage
