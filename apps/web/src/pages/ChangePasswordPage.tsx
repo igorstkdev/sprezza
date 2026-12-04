@@ -32,7 +32,7 @@ export function ChangePasswordPage() {
 
   return (
     <div className="min-h-full grid place-items-center px-6 py-12">
-      <form onSubmit={submit} className="w-full max-w-[420px] bg-surface border border-border rounded-lg p-8 flex flex-col gap-5">
+      <form onSubmit={submit} noValidate className="w-full max-w-[420px] bg-surface border border-border rounded-lg p-8 flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-subtitle">{t.changePassword.title}</h1>
           <p className="m-0 text-text-muted">{t.changePassword.subtitle}</p>

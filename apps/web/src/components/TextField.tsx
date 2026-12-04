@@ -13,7 +13,7 @@ export function TextField({
     <div className={`flex flex-col gap-1.5 ${className}`}>
       <label htmlFor={id} className="text-label">
         {label}
-        {required && <span className="text-critical ml-0.5">*</span>}
+        {required && <span aria-hidden className="text-critical ml-0.5">*</span>}
       </label>
       <input
         id={id}

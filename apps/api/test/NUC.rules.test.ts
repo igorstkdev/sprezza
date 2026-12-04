@@ -182,4 +182,22 @@ describe("NUC", () => {
       c.release();
     }
   });
+
+  test("NUC-08 Pessoa arquivada: o usuário dela perde a sessão e não entra mais", async () => {
+    const { users } = await s.newOrg(["pmo", "contributor"]);
+    const pmo = await s.login(users.pmo!);
+    const colab = await s.login(users.contributor!);
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(200);
+
+    const del = await s.call(pmo, "DELETE", `/api/persons/${users.contributor!.personId}`);
+    expect(del.statusCode).toBe(200);
+
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(401);
+    const relogin = await s.app.inject({ method: "POST", url: "/api/auth/login", payload: users.contributor! });
+    expect(relogin.statusCode).toBe(401);
+  });
+
+  // Regras transferidas (docs/progresso.md, "Regras transferidas").
+  test.todo("NUC-06 alocar 60% + 50% sobrepostos gera alerta de sobrecarga — fatia 2");
+  test.todo("NUC-07 mudar o rate card não altera o custo de horas já apontadas — fatia 2");
 });

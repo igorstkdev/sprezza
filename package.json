@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @sprezza/api --filter @sprezza/web dev",
     "test": "vitest run",
+    "test:e2e": "tsx e2e/prepare-db.ts && playwright test",
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "db:up": "docker compose up -d db",
@@ -18,9 +19,13 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"

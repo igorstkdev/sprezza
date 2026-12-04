@@ -81,6 +81,13 @@ export function createUser(pool: pg.Pool, orgId: string, u: SeedUser): Promise<C
   return inOrg(pool, orgId, (c) => insertUser(c, u));
 }
 
+export function createPerson(pool: pg.Pool, orgId: string, p: { name: string; email: string }): Promise<string> {
+  return inOrg(pool, orgId, async (c) => {
+    const r = await c.query<{ id: string }>("insert into person (name, email) values ($1, $2) returning id", [p.name, p.email]);
+    return r.rows[0]!.id;
+  });
+}
+
 export function createProject(
   pool: pg.Pool,
   orgId: string,

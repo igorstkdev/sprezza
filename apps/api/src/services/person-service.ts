@@ -1,9 +1,9 @@
 // Cadastro único de Pessoas (§2.1). Decisão do Igor (03/12/2026):
 // Admin, PMO e Gestor cadastram e editam; todos os perfis consultam.
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { PersonInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { person } from "../db/schema.js";
+import { appUser, person, userSession } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound } from "../lib/errors.js";
 
@@ -75,6 +75,16 @@ export function archivePerson(db: Db, auth: AuthCtx, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await getOne(tx, id);
     await tx.update(person).set({ archivedAt: sql`now()` }).where(eq(person.id, id));
+    // Decisão do Igor (03/12/2026): o usuário da Pessoa arquivada perde o acesso na hora.
+    await tx
+      .update(userSession)
+      .set({ revokedAt: sql`now()` })
+      .where(
+        and(
+          isNull(userSession.revokedAt),
+          inArray(userSession.userId, tx.select({ id: appUser.id }).from(appUser).where(eq(appUser.personId, id))),
+        ),
+      );
     return { id, archived: true };
   });
 }

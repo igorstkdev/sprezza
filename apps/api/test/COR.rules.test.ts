@@ -107,4 +107,8 @@ describe("COR", () => {
       a: "Joana Silva",
     });
   });
+
+  // Regras transferidas (docs/progresso.md, "Regras transferidas").
+  test.todo("COR-04 item baselinado corrigido exibe a marca \"corrigido\" com link para a auditoria — fatia 5");
+  test.todo("COR-05 Índice de Aderência do projeto cai após uma correção — fatia 9");
 });

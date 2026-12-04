@@ -213,4 +213,7 @@ describe("USR", () => {
     expect(r.statusCode).toBe(200);
     expect((await s.call(gestor, "GET", "/api/auth/me")).statusCode).toBe(401);
   });
+
+  // Regras transferidas (docs/progresso.md, "Regras transferidas").
+  test.todo("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto — fatia 6 (Gerente/Patrocinador na fatia 4)");
 });

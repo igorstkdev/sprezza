@@ -38,6 +38,7 @@ Rodar no PowerShell (no Git Bash o `pnpm.cmd` não é encontrado). Docker Deskto
 - `pnpm db:migrate` · `pnpm db:seed` — seed local: usuários `admin`, `pmo`, `gestor`, `colab`, `leitor` (org Alfa) e `admin.beta`, `pmo.beta`; senha de teste em `apps/api/src/db/seed-cli.ts`
 - `pnpm dev` — API (`:3401`; a 3333 é de outro app) + web (`:5173`, proxy `/api`)
 - `pnpm test` — todos os testes (sobe Postgres via Testcontainers) · `pnpm test -- SCR` — só o arquivo `SCR.rules.test.ts`
+- `pnpm test:e2e` — fluxos no navegador (Playwright com o Edge instalado); recria o banco `sprezza_e2e`, sobe API `:3402` e web `:5174`
 - `pnpm lint` · `pnpm typecheck`
 - `pnpm db:generate` — nova migração Drizzle a partir de `apps/api/src/db/schema.ts`; RLS, triggers e grants vão em migração `--custom`
 - `pnpm --filter @sprezza/web tokens` — regenera os CSS de tokens a partir de `docs/design/tokens.json`
