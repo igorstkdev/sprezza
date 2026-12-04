@@ -11,7 +11,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 | # | Fatia | Status | Regras cobertas | Observações |
 | --- | --- | --- | --- | --- |
-| 1 | Fundação | Concluída | NUC-01, 02, 03, 04, 05, 08 · COR-01, 02, 03 · USR-01, 02, 03, 04, 05, 07 | 21 testes de regra contra Postgres real + 5 `test.todo` (regras transferidas) + 3 fluxos e2e. Ver pendências da fatia 1 |
+| 1 | Fundação | Concluída | NUC-01, 02, 03, 04, 05, 08 · COR-01, 02, 03 · USR-01, 02, 03, 04, 05, 07 | 26 testes de regra contra Postgres real + 5 `test.todo` (regras transferidas) + 3 fluxos e2e. Ver pendências da fatia 1 |
 | 2 | Pessoas, rate card, alocação, horas | Não iniciada | — | Tabelas `rate_card` (com vigência sem sobreposição) e `absence` já existem |
 | 3 | Projeto Simples | Não iniciada | — | |
 | 4 | Tradicional I (TAP, EAP, CPM) | Não iniciada | — | |
@@ -48,24 +48,24 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 03/12/2026 | Pessoas: Admin, PMO e Gestor cadastram e editam; todos os perfis consultam |
 | 03/12/2026 | Pessoa arquivada: o usuário dela não entra mais e as sessões abertas caem na hora (migração `0003`, teste NUC-08) |
 | 03/12/2026 | Mudança só de último acesso, tentativas falhas ou bloqueio vai para o log de acesso, não para `audit_log` (§11.3). Perfil, desativação e senha continuam auditados (USR-04) |
+| 03/12/2026 | Redefinir senha (Admin) encerra na hora as sessões abertas do usuário (teste USR-02) |
+| 03/12/2026 | Redefinir senha (Admin) desbloqueia: zera tentativas e o bloqueio do USR-07 (teste USR-07) |
+| 03/12/2026 | Auditoria do Gestor: só projetos em que é Gerente ou Responsável (confirma o que já está implementado) |
+| 03/12/2026 | Na troca de senha, errar a senha atual conta para o bloqueio de 5 tentativas (USR-07). Bloqueado, a troca é recusada com 423 até com a senha certa, como o login (teste USR-07) |
+| 03/12/2026 | Arquivar a Pessoa do último Admin ativo é recusado com USR-01, como a desativação. Admin com Pessoa arquivada deixa de contar como Admin ativo (teste USR-01) |
+| 03/12/2026 | Login, logout e "encerrar sessões" ficam só no log de acesso, fora de `audit_log` (confirma o que já está implementado) |
+| 03/12/2026 | Correção sem nenhum valor diferente do atual é recusada: 422 COR-02, missing "Ao menos um campo com valor diferente do atual", nada é gravado. A comparação é feita no tipo da coluna (teste COR-02) |
 
 Escolhas de implementação (sem regra nova, registradas para revisão):
 - A 5ª senha errada já responde 423 (USR-07) informando o bloqueio; a 6ª, mesmo certa, também.
 - Senha e hash nunca entram na auditoria; a troca aparece como `"password_changed": true`.
-- Gestor vê auditoria só de projeto em que é Gerente ou Responsável (`project_manager` ou `responsible`).
 - Arquivar (NUC-08) é um UPDATE de `archived_at`; aparece na auditoria como `update`.
 - Log de acesso em arquivo próprio (`apps/api/logs/access.log`, JSON por linha): login ok, falha, bloqueio e logout.
 - Sem proxy reverso: o IP gravado vem da conexão (`trustProxy: false`). Rever no instalador (fatia 12) se houver proxy HTTPS.
 
-## Perguntas abertas para o Igor (da revisão da fatia 1)
+## Perguntas abertas para o Igor
 
-1. Redefinir senha deve encerrar as sessões ativas do usuário? (§2.6 lista "encerrar sessões" como ação separada; hoje não encerra.)
-2. Redefinir senha deve desbloquear um usuário bloqueado por tentativas (USR-07)? Hoje não desbloqueia: o bloqueio de 15 min segue valendo.
-3. Auditoria do Gestor ("do seu projeto"): basta ser membro, ou só Gerente/Responsável como está hoje?
-4. A troca de senha (senha atual errada) deve contar para o bloqueio de 5 tentativas?
-5. Arquivar a Pessoa do **último Admin ativo**: hoje o arquivamento passa e esse Admin deixa de entrar, mas continua contando para a USR-01 — a organização pode ficar sem Admin utilizável. Recusar o arquivamento com USR-01, como na desativação? (achado médio do spec-reviewer)
-6. Login, logout e "encerrar sessões" devem ir para `audit_log` além do log de acesso? Hoje só o log de acesso registra.
-7. Correção com valores iguais aos atuais: hoje responde 200 e não grava nada em `audit_log`. Recusar (nada a corrigir) para não sumir do Índice de Aderência (COR-05)?
+Nenhuma. As 7 perguntas da revisão da fatia 1 foram respondidas em 03/12/2026 (tabela de decisões acima).
 
 ### Revisão do spec-reviewer (03/12/2026)
 
@@ -89,7 +89,5 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 
 - Fatia 1:
   - Regras transferidas: ver a tabela acima.
-  - Responder às perguntas abertas 1 a 7 acima.
-  - O PATH de sistema do Windows desta máquina perdeu `C:\Windows\System32` (só tem FFmpeg e Docker). O `pnpm test:e2e` contorna isso (`e2e/global-teardown.ts`), mas vale restaurar.
   - Criação de projeto pela API (`createProject` na matriz) fica para a fatia 3.
 - ~~Exportar as abas "Modelo de dados" e "Gabaritos de teste"~~ — feito em 03/12/2026 (`docs/spec/13` e `14`).

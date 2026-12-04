@@ -6,6 +6,7 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { appUser, person, userSession } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound } from "../lib/errors.js";
+import { assertAnotherActiveAdmin, lockActiveAdmins } from "./user-service.js";
 
 const columns = {
   id: person.id,
@@ -73,7 +74,15 @@ export function updatePerson(db: Db, auth: AuthCtx, id: string, input: Partial<P
 export function archivePerson(db: Db, auth: AuthCtx, id: string) {
   assertCan(auth, "managePersons");
   return withTx(db, dbCtx(auth), async (tx) => {
+    // USR-01 (decisão do Igor, 03/12/2026): arquivar a Pessoa tira o acesso do
+    // usuário dela; não pode ser a do último Administrador ativo.
+    const admins = await lockActiveAdmins(tx);
     await getOne(tx, id);
+    const users = await tx
+      .select({ id: appUser.id })
+      .from(appUser)
+      .where(and(eq(appUser.personId, id), isNull(appUser.archivedAt)));
+    for (const u of users) if (admins.includes(u.id)) assertAnotherActiveAdmin(admins, u.id);
     await tx.update(person).set({ archivedAt: sql`now()` }).where(eq(person.id, id));
     // Decisão do Igor (03/12/2026): o usuário da Pessoa arquivada perde o acesso na hora.
     await tx

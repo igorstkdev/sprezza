@@ -101,17 +101,26 @@ export async function createUser(
  * USR-01: trava todos os Administradores ativos sempre na mesma ordem (por id),
  * antes do alvo, para duas operações concorrentes não se travarem (deadlock).
  */
-async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
+  // Pessoa arquivada não entra mais (decisão de 03/12/2026): esse Admin não conta.
   const rows = await tx
     .select({ id: appUser.id })
     .from(appUser)
-    .where(and(eq(appUser.globalRole, "admin"), eq(appUser.active, true), isNull(appUser.archivedAt)))
+    .innerJoin(person, eq(person.id, appUser.personId))
+    .where(
+      and(
+        eq(appUser.globalRole, "admin"),
+        eq(appUser.active, true),
+        isNull(appUser.archivedAt),
+        isNull(person.archivedAt),
+      ),
+    )
     .orderBy(appUser.id)
-    .for("update");
+    .for("update", { of: appUser });
   return rows.map((r) => r.id);
 }
 
-function assertAnotherActiveAdmin(admins: string[], userId: string) {
+export function assertAnotherActiveAdmin(admins: string[], userId: string) {
   if (admins.filter((a) => a !== userId).length === 0) {
     throw new RuleError(409, "USR-01", "É preciso manter ao menos um Administrador ativo.", [
       "Outro Administrador ativo",
@@ -179,10 +188,13 @@ export async function resetPassword(db: Db, auth: AuthCtx, id: string, temporary
   const hash = await hashPassword(temporaryPassword);
   return withTx(db, dbCtx(auth), async (tx) => {
     await lockTarget(tx, id);
+    // Decisões do Igor (03/12/2026): a redefinição desbloqueia (zera tentativas e
+    // bloqueio do USR-07) e encerra na hora as sessões abertas (USR-02).
     await tx
       .update(appUser)
-      .set({ passwordHash: hash, mustChangePassword: true })
+      .set({ passwordHash: hash, mustChangePassword: true, failedAttempts: 0, lockedUntil: null })
       .where(eq(appUser.id, id));
+    await revokeAll(tx, id);
     return getUser(tx, id);
   });
 }

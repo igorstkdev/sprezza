@@ -1,5 +1,5 @@
 // Login, sessão e troca de senha (NUC-02, USR-02, USR-07, §11.3).
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   LOCKOUT_MINUTES,
   MAX_FAILED_ATTEMPTS,
@@ -61,30 +61,11 @@ export async function login(
   if (lockedUntil && lockedUntil > now) {
     throw lockedError(lockedUntil);
   }
-  // Bloqueio vencido: a contagem recomeça.
-  const previousFailures = lockedUntil ? 0 : user.failed_attempts;
-
   const ok = await verifyPassword(user.password_hash, input.password);
   const ctx = { orgId: user.org_id, userId: null, ip: meta.ip };
 
   if (!ok) {
-    // Relê com trava de linha: tentativas em paralelo não passam de 5 (USR-07).
-    const lock = await withTx(db, ctx, async (tx) => {
-      const [cur] = await tx
-        .select({ failed: appUser.failedAttempts, lockedUntil: appUser.lockedUntil })
-        .from(appUser)
-        .where(eq(appUser.id, user.id))
-        .for("update");
-      const curLock = cur?.lockedUntil ? new Date(cur.lockedUntil) : null;
-      if (curLock && curLock > now) return curLock;
-      const failures = (curLock ? 0 : (cur?.failed ?? previousFailures)) + 1;
-      const newLock = failures >= MAX_FAILED_ATTEMPTS ? new Date(now.getTime() + LOCKOUT_MINUTES * 60_000) : null;
-      await tx
-        .update(appUser)
-        .set({ failedAttempts: failures, lockedUntil: newLock?.toISOString() ?? null })
-        .where(eq(appUser.id, user.id));
-      return newLock;
-    });
+    const lock = await registerFailure(db, { orgId: user.org_id, userId: user.id, ip: meta.ip }, now);
     if (lock) {
       meta.onLocked?.(lock);
       throw lockedError(lock);
@@ -108,6 +89,34 @@ export async function login(
     });
   });
   return { token, userId: user.id, orgId: user.org_id, expiresAt };
+}
+
+/**
+ * Conta uma senha errada (USR-07). Relê a linha com trava: tentativas em paralelo
+ * não passam de 5. Devolve o fim do bloqueio quando ele está (ou passa a estar) ativo.
+ */
+async function registerFailure(
+  db: Db,
+  who: { orgId: string; userId: string; ip: string | null },
+  now: Date,
+): Promise<Date | null> {
+  return withTx(db, { orgId: who.orgId, userId: null, ip: who.ip }, async (tx) => {
+    const [cur] = await tx
+      .select({ failed: appUser.failedAttempts, lockedUntil: appUser.lockedUntil })
+      .from(appUser)
+      .where(eq(appUser.id, who.userId))
+      .for("update");
+    const curLock = cur?.lockedUntil ? new Date(cur.lockedUntil) : null;
+    if (curLock && curLock > now) return curLock;
+    // Bloqueio vencido: a contagem recomeça.
+    const failures = (curLock ? 0 : (cur?.failed ?? 0)) + 1;
+    const newLock = failures >= MAX_FAILED_ATTEMPTS ? new Date(now.getTime() + LOCKOUT_MINUTES * 60_000) : null;
+    await tx
+      .update(appUser)
+      .set({ failedAttempts: failures, lockedUntil: newLock?.toISOString() ?? null })
+      .where(eq(appUser.id, who.userId));
+    return newLock;
+  });
 }
 
 function lockedError(until: Date) {
@@ -163,19 +172,36 @@ export async function changePassword(
   db: Db,
   auth: AuthCtx,
   input: { currentPassword: string; newPassword: string },
+  meta: { onLocked?: (until: Date) => void } = {},
 ) {
   assertPasswordPolicy(input.newPassword);
-  await withTx(db, { orgId: auth.orgId, userId: auth.userId, ip: auth.ip }, async (tx) => {
-    const [u] = await tx
-      .select({ hash: appUser.passwordHash })
+  const ctx = { orgId: auth.orgId, userId: auth.userId, ip: auth.ip };
+  const now = new Date();
+  const [u] = await withTx(db, ctx, (tx) =>
+    tx
+      .select({ hash: appUser.passwordHash, lockedUntil: appUser.lockedUntil })
       .from(appUser)
-      .where(and(eq(appUser.id, auth.userId)));
-    if (!u || !(await verifyPassword(u.hash, input.currentPassword))) {
-      throw new RuleError(422, "AUTH", "A senha atual não confere.", ["Senha atual correta"]);
+      .where(eq(appUser.id, auth.userId)),
+  );
+  if (!u) throw INVALID();
+  const lockedUntil = u.lockedUntil ? new Date(u.lockedUntil) : null;
+  if (lockedUntil && lockedUntil > now) throw lockedError(lockedUntil);
+
+  // Decisão do Igor (03/12/2026): errar a senha atual conta para o bloqueio (USR-07).
+  if (!(await verifyPassword(u.hash, input.currentPassword))) {
+    const lock = await registerFailure(db, ctx, now);
+    if (lock) {
+      meta.onLocked?.(lock);
+      throw lockedError(lock);
     }
-    await tx
+    throw new RuleError(422, "AUTH", "A senha atual não confere.", ["Senha atual correta"]);
+  }
+
+  const hash = await hashPassword(input.newPassword);
+  await withTx(db, ctx, (tx) =>
+    tx
       .update(appUser)
-      .set({ passwordHash: await hashPassword(input.newPassword), mustChangePassword: false })
-      .where(eq(appUser.id, auth.userId));
-  });
+      .set({ passwordHash: hash, mustChangePassword: false, failedAttempts: 0, lockedUntil: null })
+      .where(eq(appUser.id, auth.userId)),
+  );
 }

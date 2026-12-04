@@ -108,6 +108,35 @@ describe("COR", () => {
     });
   });
 
+  // Decisão do Igor (03/12/2026): sem valor diferente do atual não há o que corrigir.
+  test("COR-02 correção sem nenhum valor diferente do atual é recusada e nada é gravado", async () => {
+    const { pmo, personId, orgId } = await scenario();
+    const count = async () =>
+      (await s.ownerQuery(orgId, "select count(*)::int as n from audit_log where org_id = $1 and action = 'correction'", [orgId]))
+        .rows[0]!.n as number;
+    const before = await count();
+
+    const res = await s.call(pmo, "POST", "/api/corrections", {
+      entityType: "person",
+      entityId: personId,
+      changes: { name: "Joana Sliva", hours_per_week: 40 },
+      reason: REASON,
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({ code: "COR-02", missing: ["Ao menos um campo com valor diferente do atual"] });
+    expect(await count()).toBe(before);
+
+    // Um campo diferente basta: a correção passa e é gravada.
+    const ok = await s.call(pmo, "POST", "/api/corrections", {
+      entityType: "person",
+      entityId: personId,
+      changes: { name: "Joana Silva", hours_per_week: 40 },
+      reason: REASON,
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(await count()).toBe(before + 1);
+  });
+
   // Regras transferidas (docs/progresso.md, "Regras transferidas").
   test.todo("COR-04 item baselinado corrigido exibe a marca \"corrigido\" com link para a auditoria — fatia 5");
   test.todo("COR-05 Índice de Aderência do projeto cai após uma correção — fatia 9");

@@ -70,9 +70,23 @@ export async function correctRecord(
   }
 
   return withTx(db, dbCtx(auth), async (tx) => {
+    const table = sql.identifier(input.entityType);
+    // Decisão do Igor (03/12/2026): sem nenhum valor diferente do atual, nada a corrigir.
+    // A comparação é no banco, no tipo da coluna (40 e 40.00 são o mesmo valor).
+    const diffs = fields.map((f) => sql`${sql.identifier(f)} is distinct from ${sql.param(input.changes[f])}`);
+    const cur = await tx.execute<{ changed: boolean } & Record<string, unknown>>(
+      sql`select (${sql.join(diffs, sql` or `)}) as changed from ${table}
+          where id = ${input.entityId} and archived_at is null for update`,
+    );
+    if (!cur.rows[0]) throw notFound("Registro");
+    if (!cur.rows[0].changed) {
+      throw new RuleError(422, "COR-02", "Nada a corrigir: os valores informados são iguais aos atuais.", [
+        "Ao menos um campo com valor diferente do atual",
+      ]);
+    }
+
     await setAuditTag(tx, "correction", reason);
     const sets = fields.map((f) => sql`${sql.identifier(f)} = ${sql.param(input.changes[f])}`);
-    const table = sql.identifier(input.entityType);
     const r = await tx.execute(
       sql`update ${table} set ${sql.join(sets, sql`, `)}
           where id = ${input.entityId} and archived_at is null returning id`,

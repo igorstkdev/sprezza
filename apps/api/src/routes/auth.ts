@@ -60,7 +60,11 @@ export const authRoutes =
 
     app.post("/auth/change-password", pending, async (req, reply) => {
       const input = changePasswordSchema.parse(req.body);
-      await changePassword(db, authOf(req), input);
+      const auth = authOf(req);
+      await changePassword(db, auth, input, {
+        onLocked: (until) =>
+          accessLog.info({ event: "change_password_locked", userId: auth.userId, ip: req.ip, until: until.toISOString() }),
+      });
       return reply.status(204).send();
     });
 

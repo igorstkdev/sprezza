@@ -214,6 +214,89 @@ describe("USR", () => {
     expect((await s.call(gestor, "GET", "/api/auth/me")).statusCode).toBe(401);
   });
 
+  // Decisões do Igor (03/12/2026) sobre redefinição e troca de senha.
+  test("USR-02 redefinir a senha encerra na hora as sessões abertas do usuário", async () => {
+    const { users } = await s.newOrg(["admin", "contributor"]);
+    const admin = await s.login(users.admin!);
+    const colab = await s.login(users.contributor!);
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(200);
+
+    const r = await s.call(admin, "POST", `/api/users/${users.contributor!.userId}/reset-password`, {
+      temporaryPassword: "provisoria-nova-1",
+    });
+    expect(r.statusCode).toBe(200);
+    expect((await s.call(colab, "GET", "/api/auth/me")).statusCode).toBe(401);
+  });
+
+  test("USR-07 redefinir a senha desbloqueia o usuário bloqueado por tentativas", async () => {
+    const { users, orgId } = await s.newOrg(["admin", "contributor"]);
+    const u = users.contributor!;
+    for (let i = 0; i < 5; i++) {
+      await s.app.inject({ method: "POST", url: "/api/auth/login", payload: { username: u.username, password: "senha-errada-000" } });
+    }
+    expect((await s.app.inject({ method: "POST", url: "/api/auth/login", payload: u })).statusCode).toBe(423);
+
+    const admin = await s.login(users.admin!);
+    const r = await s.call(admin, "POST", `/api/users/${u.userId}/reset-password`, { temporaryPassword: "provisoria-nova-1" });
+    expect(r.statusCode).toBe(200);
+    const { rows } = await s.ownerQuery(orgId, "select failed_attempts, locked_until from app_user where id = $1", [u.userId]);
+    expect(rows[0]).toMatchObject({ failed_attempts: 0, locked_until: null });
+
+    const login = await s.app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      payload: { username: u.username, password: "provisoria-nova-1" },
+    });
+    expect(login.statusCode).toBe(200);
+  });
+
+  test("USR-07 errar a senha atual na troca de senha conta para o bloqueio de 5 tentativas", async () => {
+    const { users, orgId } = await s.newOrg(["contributor"]);
+    const u = users.contributor!;
+    const colab = await s.login(u);
+    const wrong = { currentPassword: "senha-atual-errada", newPassword: "nova-senha-forte-1" };
+
+    for (let i = 0; i < 4; i++) {
+      const r = await s.call(colab, "POST", "/api/auth/change-password", wrong);
+      expect(r.statusCode).toBe(422);
+    }
+    const fifth = await s.call(colab, "POST", "/api/auth/change-password", wrong);
+    expect(fifth.statusCode).toBe(423);
+    expect(fifth.json().code).toBe("USR-07");
+
+    // Bloqueado: nem a senha atual certa troca, e o login também é recusado.
+    const right = await s.call(colab, "POST", "/api/auth/change-password", { ...wrong, currentPassword: u.password });
+    expect(right.statusCode).toBe(423);
+    expect((await s.app.inject({ method: "POST", url: "/api/auth/login", payload: u })).statusCode).toBe(423);
+
+    const { rows } = await s.ownerQuery(orgId, "select failed_attempts, locked_until > now() as locked from app_user where id = $1", [u.userId]);
+    expect(rows[0]).toMatchObject({ failed_attempts: 5, locked: true });
+  });
+
+  test("USR-01 arquivar a Pessoa do último Administrador ativo é recusado", async () => {
+    const { users, orgId } = await s.newOrg(["admin", "pmo"]);
+    const pmo = await s.login(users.pmo!);
+    const res = await s.call(pmo, "DELETE", `/api/persons/${users.admin!.personId}`);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("USR-01");
+    const { rows } = await s.ownerQuery(orgId, "select archived_at from person where id = $1", [users.admin!.personId]);
+    expect(rows[0]!.archived_at).toBeNull();
+    expect((await s.app.inject({ method: "POST", url: "/api/auth/login", payload: users.admin! })).statusCode).toBe(200);
+
+    // Com outro Administrador ativo, o arquivamento passa.
+    const two = await s.newOrg(["admin", "admin", "pmo"]);
+    const [a1] = two.list.filter((x) => x.role === "admin");
+    const pmo2 = await s.login(two.users.pmo!);
+    expect((await s.call(pmo2, "DELETE", `/api/persons/${a1!.personId}`)).statusCode).toBe(200);
+
+    // O Admin da Pessoa arquivada não conta mais: o outro passa a ser o último.
+    const a2 = two.list.find((x) => x.role === "admin" && x.userId !== a1!.userId)!;
+    const c2 = await s.login(a2);
+    const off = await s.call(c2, "POST", `/api/users/${a2.userId}/deactivate`);
+    expect(off.statusCode).toBe(409);
+    expect(off.json().code).toBe("USR-01");
+  });
+
   // Regras transferidas (docs/progresso.md, "Regras transferidas").
   test.todo("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto — fatia 6 (Gerente/Patrocinador na fatia 4)");
 });
