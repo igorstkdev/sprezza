@@ -22,6 +22,15 @@ export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 export const HOLIDAY_SOURCES = ["national", "manual"] as const;
 export const ABSENCE_REASONS = ["vacation", "leave", "other"] as const;
+export type AbsenceReason = (typeof ABSENCE_REASONS)[number];
+export const ABSENCE_REASON_LABELS: Record<AbsenceReason, string> = {
+  vacation: "Férias",
+  leave: "Licença",
+  other: "Outro",
+};
+
+export const ALERT_SEVERITIES = ["warning", "critical"] as const;
+export type AlertSeverity = (typeof ALERT_SEVERITIES)[number];
 
 export const CUSTOM_FIELD_ENTITIES = [
   "project",

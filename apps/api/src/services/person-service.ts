@@ -7,6 +7,7 @@ import { appUser, person, userSession } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound } from "../lib/errors.js";
 import { assertAnotherActiveAdmin, lockActiveAdmins } from "./user-service.js";
+import { resolveAlert } from "./alert-service.js";
 
 const columns = {
   id: person.id,
@@ -84,6 +85,8 @@ export function archivePerson(db: Db, auth: AuthCtx, id: string) {
       .where(and(eq(appUser.personId, id), isNull(appUser.archivedAt)));
     for (const u of users) if (admins.includes(u.id)) assertAnotherActiveAdmin(admins, u.id);
     await tx.update(person).set({ archivedAt: sql`now()` }).where(eq(person.id, id));
+    // A pessoa saiu do cadastro: o alerta de sobrecarga dela (NUC-06) se encerra.
+    await resolveAlert(tx, "NUC-06", id);
     // Decisão do Igor (03/12/2026): o usuário da Pessoa arquivada perde o acesso na hora.
     await tx
       .update(userSession)

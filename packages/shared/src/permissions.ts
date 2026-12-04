@@ -11,6 +11,17 @@ export const CAPABILITIES = {
   correctRecord: ["pmo"],
   /** Decisão do Igor (03/12/2026): Admin, PMO e Gestor mantêm Pessoas. */
   managePersons: ["admin", "pmo", "manager"],
+  /** Decisão do Igor (03/12/2026): ausência segue a regra de Pessoas. */
+  manageAbsences: ["admin", "pmo", "manager"],
+  /** Decisão do Igor (03/12/2026): valores/hora e custo de horas só o PMO vê. */
+  viewCosts: ["pmo"],
+  /**
+   * Alocar pessoas em projeto: PMO sempre; Gestor só onde é Gerente ou
+   * Responsável (checado por projeto no serviço). Decisão do Igor, 03/12/2026.
+   */
+  manageAllocations: ["pmo", "manager"],
+  /** Alertas: PMO todos; Gestor os das pessoas dos seus projetos. */
+  viewAlerts: ["pmo", "manager"],
   createProject: ["pmo", "manager"],
   viewFullPortfolio: ["pmo"],
   /** Gestor vê só a auditoria dos seus projetos (checado por projeto). */

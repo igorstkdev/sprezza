@@ -1,8 +1,19 @@
 // Recria o banco sprezza_e2e do zero, aplica as migrações e cria os dados dos fluxos.
 import pg from "pg";
 import { runMigrations } from "../apps/api/src/db/migrate.js";
-import { createOrg, createPerson, createUser } from "../apps/api/src/db/seed.js";
-import { APP_URL, E2E_DB, FREE_PERSON, OWNER_BASE, OWNER_URL, PASSWORD, TEMP_PASSWORD, USERS } from "./env.js";
+import { createOrg, createPerson, createProject, createUser } from "../apps/api/src/db/seed.js";
+import {
+  APP_URL,
+  COLAB_NAME,
+  E2E_DB,
+  FREE_PERSON,
+  OWNER_BASE,
+  OWNER_URL,
+  PASSWORD,
+  PROJECTS,
+  TEMP_PASSWORD,
+  USERS,
+} from "./env.js";
 
 const admin = new pg.Client({ connectionString: `${OWNER_BASE}/sprezza` });
 await admin.connect();
@@ -20,5 +31,27 @@ await mk(USERS.admin, "Ana Admin E2E", "admin", PASSWORD);
 await mk(USERS.novo, "Nelson Novo", "contributor", TEMP_PASSWORD, true);
 await mk(USERS.bloqueio, "Bia Bloqueio", "contributor", PASSWORD);
 await createPerson(pool, org, { name: FREE_PERSON, email: "sem.usuario@exemplo.test" });
+
+// Fatia 2: PMO, Gestor (Gerente do E2E-A) e Colaboradora já com 60% no E2E-B.
+const user = (username: string, name: string, role: "pmo" | "manager" | "contributor") =>
+  createUser(pool, org, { username, name, email: `${username}@exemplo.test`, password: PASSWORD, role });
+await user(USERS.pmo, "Paula PMO E2E", "pmo");
+const gestor = await user(USERS.gestor, "Gustavo Gestor E2E", "manager");
+const colab = await user(USERS.colab, COLAB_NAME, "contributor");
+await createProject(pool, org, {
+  code: PROJECTS.horas,
+  name: "Projeto de horas",
+  type: "traditional",
+  members: [
+    { personId: gestor.personId, role: "project_manager" },
+    { personId: colab.personId, role: "team_member" },
+  ],
+});
+await createProject(pool, org, {
+  code: PROJECTS.outro,
+  name: "Outro projeto",
+  type: "simple",
+  members: [{ personId: colab.personId, role: "member", allocationPct: 60 }],
+});
 await pool.end();
 console.log("Banco e2e pronto.");

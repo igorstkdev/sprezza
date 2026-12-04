@@ -1,6 +1,6 @@
 // Visibilidade de projetos (USR-05). Criação e ciclo de vida vêm nas fatias 3+.
 import { sql, type SQL } from "drizzle-orm";
-import { withTx, type Db } from "../db/client.js";
+import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 
@@ -37,6 +37,25 @@ export function listProjects(db: Db, auth: AuthCtx): Promise<ProjectSummary[]> {
     );
     return r.rows;
   });
+}
+
+/**
+ * O projeto existe (404) e quem age é PMO ou Gerente/Responsável dele (403).
+ * Mesmo critério da auditoria do Gestor (decisão do Igor, 03/12/2026).
+ */
+export async function assertManagesProject(tx: Tx, auth: AuthCtx, projectId: string, what: string): Promise<void> {
+  const r = await tx.execute<{ manages: boolean } & Record<string, unknown>>(
+    sql`select exists (select 1 from project_member m
+          where m.project_id = p.id and m.person_id = ${auth.personId}
+            and m.role in ('project_manager', 'responsible') and m.archived_at is null) as manages
+        from project p where p.id = ${projectId} and p.archived_at is null`,
+  );
+  const row = r.rows[0];
+  if (!row) throw notFound("Projeto");
+  if (auth.role === "pmo" || (auth.role === "manager" && row.manages)) return;
+  throw new RuleError(403, "NUC-01", `Só o PMO ou o Gerente/Responsável do projeto ${what}.`, [
+    auth.role === "manager" ? "Ser Gerente ou Responsável do projeto" : "Perfil PMO ou Gestor",
+  ]);
 }
 
 export function getProject(db: Db, auth: AuthCtx, id: string): Promise<ProjectSummary> {

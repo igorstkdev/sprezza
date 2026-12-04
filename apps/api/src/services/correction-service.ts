@@ -2,7 +2,8 @@
 // motivo >= 15 caracteres (COR-03). Grava audit_log.action = 'correction',
 // base da marca "corrigido" (COR-04, fatia 5) e do Índice de Aderência (COR-05, fatia 9).
 import { sql } from "drizzle-orm";
-import { CORRECTION_REASON_MIN } from "@sprezza/shared";
+import { CORRECTION_REASON_MIN, type RuleWarning } from "@sprezza/shared";
+import { evaluateOverload } from "./allocation-service.js";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
@@ -93,6 +94,14 @@ export async function correctRecord(
     );
     await setAuditTag(tx, null, null);
     if (!r.rowCount) throw notFound("Registro");
-    return { entityType: input.entityType, entityId: input.entityId, corrected: fields };
+    // Corrigir % ou período de alocação reavalia a sobrecarga (NUC-06).
+    let warnings: RuleWarning[] = [];
+    if (input.entityType === "project_member") {
+      const m = await tx.execute<{ person_id: string } & Record<string, unknown>>(
+        sql`select person_id from project_member where id = ${input.entityId}`,
+      );
+      warnings = await evaluateOverload(tx, m.rows[0]!.person_id);
+    }
+    return { entityType: input.entityType, entityId: input.entityId, corrected: fields, warnings };
   });
 }

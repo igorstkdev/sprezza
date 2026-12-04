@@ -15,5 +15,11 @@ export const USERS = {
   novo: "e2e.novo",
   bloqueio: "e2e.bloqueio",
   criado: "e2e.criado",
+  pmo: "e2e.pmo",
+  gestor: "e2e.gestor",
+  colab: "e2e.colab",
 } as const;
+/** Fatia 2: nomes e projetos usados no fluxo de horas e alocação. */
+export const COLAB_NAME = "Clara Colaboradora";
+export const PROJECTS = { horas: "E2E-A", outro: "E2E-B" } as const;
 export const FREE_PERSON = "Pessoa Sem Usuário";

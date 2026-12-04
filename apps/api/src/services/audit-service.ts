@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
+import { can } from "@sprezza/shared";
 import type { AuditRow } from "../db/schema.js";
 
 export interface AuditEntry {
@@ -18,14 +19,24 @@ export interface AuditEntry {
   occurredAt: string;
 }
 
-function toEntry(r: AuditRow & { actor_name: string | null }): AuditEntry {
+/**
+ * Decisão do Igor (03/12/2026): valor/hora e custo só o PMO vê — inclusive na
+ * auditoria. Para os demais perfis, esses campos saem do antes/depois.
+ */
+const COST_FIELDS = ["hourly_rate", "hourly_rate_applied", "cost"];
+function redact(v: Record<string, unknown> | null, showCosts: boolean) {
+  if (!v || showCosts) return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !COST_FIELDS.includes(k)));
+}
+
+function toEntry(r: AuditRow & { actor_name: string | null }, showCosts: boolean): AuditEntry {
   return {
     id: String(r.id),
     entityType: r.entity_type,
     entityId: r.entity_id,
     action: r.action,
-    before: r.before,
-    after: r.after,
+    before: redact(r.before, showCosts),
+    after: redact(r.after, showCosts),
     reason: r.reason,
     actorUserId: r.actor_user_id,
     actorName: r.actor_name,
@@ -42,6 +53,7 @@ export async function listAudit(
   tx: Tx,
   f: { entityType?: string | undefined; entityId?: string | undefined; projectId?: string | undefined },
   limit = 200,
+  showCosts = false,
 ): Promise<AuditEntry[]> {
   const where = [sql`true`];
   if (f.entityType) where.push(sql`a.entity_type = ${f.entityType}`);
@@ -55,7 +67,7 @@ export async function listAudit(
   const r = await tx.execute<AuditRow & { actor_name: string | null } & Record<string, unknown>>(
     sql`${SELECT} where ${sql.join(where, sql` and `)} order by a.occurred_at desc, a.id desc limit ${limit}`,
   );
-  return r.rows.map(toEntry);
+  return r.rows.map((row) => toEntry(row, showCosts));
 }
 
 export async function queryAudit(
@@ -64,7 +76,7 @@ export async function queryAudit(
   f: { entityType?: string | undefined; entityId?: string | undefined; projectId?: string | undefined },
 ): Promise<AuditEntry[]> {
   if (auth.role === "admin" || auth.role === "pmo") {
-    return withTx(db, dbCtx(auth), (tx) => listAudit(tx, f));
+    return withTx(db, dbCtx(auth), (tx) => listAudit(tx, f, 200, can(auth.role, "viewCosts")));
   }
   if (auth.role === "manager") {
     if (!f.projectId) {

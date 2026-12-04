@@ -8,11 +8,15 @@ import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { HomePage } from "./pages/HomePage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { PersonsPage } from "./pages/PersonsPage";
+import { PersonDetailPage } from "./pages/PersonDetailPage";
+import { ProjectDetailPage } from "./pages/ProjectDetailPage";
+import { RateCardsPage } from "./pages/RateCardsPage";
+import { MyHoursPage } from "./pages/MyHoursPage";
 import { UsersPage } from "./pages/UsersPage";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
-  const { session, loading } = useSession();
+  const { session, loading, can } = useSession();
 
   useEffect(() => {
     if (session) applyTheme(session.user.theme);
@@ -37,7 +41,11 @@ export function App() {
           <Route element={<AppLayout />}>
             <Route index element={<HomePage />} />
             <Route path="projetos" element={<ProjectsPage />} />
+            <Route path="projetos/:id" element={<ProjectDetailPage />} />
             <Route path="pessoas" element={<PersonsPage />} />
+            <Route path="pessoas/:id" element={<PersonDetailPage />} />
+            <Route path="horas" element={<MyHoursPage />} />
+            {can("viewCosts") && <Route path="valores-hora" element={<RateCardsPage />} />}
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

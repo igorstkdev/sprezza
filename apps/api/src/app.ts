@@ -15,6 +15,7 @@ import { personRoutes } from "./routes/persons.js";
 import { projectRoutes } from "./routes/projects.js";
 import { correctionRoutes } from "./routes/corrections.js";
 import { auditRoutes } from "./routes/audit.js";
+import { absenceRoutes, alertRoutes, memberRoutes, rateCardRoutes, timeEntryRoutes } from "./routes/slice2.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -90,7 +91,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         missing: err.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)),
       });
     }
-    const pgCode = (err as { code?: string }).code;
+    // O Drizzle pode embrulhar o erro do Postgres em `cause`.
+    const pgErr = ((err as { cause?: { code?: string } }).cause?.code ? (err as { cause: object }).cause : err) as {
+      code?: string;
+      constraint?: string;
+    };
+    const pgCode = pgErr.code;
+    if (pgCode === "23P01") {
+      // Exclusion constraint: hoje só rate_card_no_overlap (vigências).
+      return reply.status(409).send({
+        code: "VALIDATION",
+        message: "A vigência se sobrepõe a outra já cadastrada.",
+        missing: ["Vigência sem sobreposição com outro valor/hora"],
+      });
+    }
     if (pgCode === "23505") {
       return reply.status(409).send({ code: "VALIDATION", message: "Já existe um registro com estes dados.", missing: [] });
     }
@@ -114,5 +128,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(projectRoutes(deps), { prefix: "/api/projects" });
   await app.register(correctionRoutes(deps), { prefix: "/api/corrections" });
   await app.register(auditRoutes(deps), { prefix: "/api/audit" });
+  await app.register(memberRoutes(deps), { prefix: "/api/projects" });
+  await app.register(rateCardRoutes(deps), { prefix: "/api/rate-cards" });
+  await app.register(absenceRoutes(deps), { prefix: "/api/absences" });
+  await app.register(timeEntryRoutes(deps), { prefix: "/api/time-entries" });
+  await app.register(alertRoutes(deps), { prefix: "/api/alerts" });
   return app;
 }

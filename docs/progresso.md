@@ -4,15 +4,15 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **2 — Pessoas, rate card, alocação, horas** (ainda não iniciada)
-- Última sessão: 03/12/2026 — fatia 1 (Fundação) concluída
+- Fatia em andamento: **3 — Projeto Simples** (ainda não iniciada)
+- Última sessão: 03/12/2026 — fatia 2 (Pessoas, rate card, alocação, horas) concluída
 
 ## Fatias
 
 | # | Fatia | Status | Regras cobertas | Observações |
 | --- | --- | --- | --- | --- |
 | 1 | Fundação | Concluída | NUC-01, 02, 03, 04, 05, 08 · COR-01, 02, 03 · USR-01, 02, 03, 04, 05, 07 | 26 testes de regra contra Postgres real + 5 `test.todo` (regras transferidas) + 3 fluxos e2e. Ver pendências da fatia 1 |
-| 2 | Pessoas, rate card, alocação, horas | Não iniciada | — | Tabelas `rate_card` (com vigência sem sobreposição) e `absence` já existem |
+| 2 | Pessoas, rate card, alocação, horas | Concluída | NUC-06, NUC-07 | 20 testes novos (46 no total + 3 `test.todo` de outras fatias) + 2 fluxos e2e. Ver pendências da fatia 2 |
 | 3 | Projeto Simples | Não iniciada | — | |
 | 4 | Tradicional I (TAP, EAP, CPM) | Não iniciada | — | |
 | 5 | Tradicional II (baseline, CR, EVM) | Não iniciada | — | |
@@ -38,6 +38,27 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 - **Pessoa arquivada** (decisão do Igor): o usuário dela não entra mais e as sessões abertas caem (migração `0003`, `archivePerson`, teste NUC-08).
 - **Ambiente** (tudo no disco A:): projeto em `A:\Projetos\sprezza\sprezza`; store/cache do pnpm em `A:\Ferramentas\pnpm-*`; cache do npm em `A:\Ferramentas\npm-cache`; dados do Postgres no volume Docker (WSL do Docker em `A:\DockerDesktopWSL`). Portas: banco 55432, API 3401 (5433 e 3333 já estavam ocupadas por outros programas).
 
+## Fatia 2 — o que foi feito
+
+- **Banco:** migração `0004` (`time_entry`, `alert`, enum `alert_severity`) e `0005` com a função `apply_business_table(t)`, que aplica a uma tabela nova os triggers de colunas padrão e auditoria, a RLS e os grants sem DELETE. Use-a nas próximas fatias.
+- **API** (`apps/api/src/routes/slice2.ts` + serviços):
+  - `/api/rate-cards` (só PMO): `resolveRate` pega primeiro o valor da pessoa e depois o do cargo atual dela.
+  - `/api/absences`.
+  - `/api/projects/:id/members`: `evaluateOverload` devolve `warnings[]` e abre ou resolve o alerta NUC-06.
+  - `/api/time-entries`: a taxa e o custo ficam congelados na gravação.
+  - `/api/alerts`.
+  - Código 23P01 (vigência sobreposta) agora responde 409.
+  - O helper `assertManagesProject` libera o PMO e o Gerente/Responsável do projeto.
+- **Web:** telas Valor/hora, detalhe de Pessoa (ausências e selo de sobrecarga), detalhe de Projeto (membros e alocação com aviso NUC-06, horas do projeto) e Minhas horas. Componente `WarningPanel` para aviso que não bloqueia.
+- **Seed:** rate cards por cargo e por pessoa, alocações e um caso de sobrecarga na org Alfa. **e2e:** `e2e/slice2.spec.ts`.
+- **Revisão do spec-reviewer (03/12/2026):** corrigidos estes pontos, cada um com teste:
+  - a auditoria mostrava valor/hora e custo a Admin e Gestor;
+  - editar só as horas reprecificava o apontamento pela tabela atual;
+  - o Leitor membro conseguia apontar horas (matriz §2.6: Leitor só consulta);
+  - a correção de `project_member` não reavaliava a NUC-06;
+  - arquivar a Pessoa não encerrava o alerta dela;
+  - não dava para limpar o fim de vigência na tela.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -56,6 +77,18 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 03/12/2026 | Login, logout e "encerrar sessões" ficam só no log de acesso, fora de `audit_log` (confirma o que já está implementado) |
 | 03/12/2026 | Correção sem nenhum valor diferente do atual é recusada: 422 COR-02, missing "Ao menos um campo com valor diferente do atual", nada é gravado. A comparação é feita no tipo da coluna (teste COR-02) |
 
+| 03/12/2026 | `time_entry`: alvo (tarefa, item, cartão) opcional na fatia 2; "exatamente um alvo" entra na fatia 3, e a partir dela apontamento só no projeto é recusado |
+| 03/12/2026 | Sem valor/hora vigente (pessoa nem cargo) na data: apontamento recusado, 422 NUC-07, missing "Valor/hora vigente para <Pessoa> em dd/mm/aaaa" |
+| 03/12/2026 | NUC-06: alerta persistido em `alert`, um aberto por pessoa, não bloqueia, resolve quando a soma volta a ≤ 100%; ausência fica fora (mapa de capacidade, fatia 9) |
+| 03/12/2026 | Horas: cada pessoa aponta só as próprias, em projeto do qual é membro. Alocação: PMO e Gestor Gerente/Responsável do projeto. Ausência: Admin, PMO, Gestor. Valor/hora e custo: só PMO vê (inclusive na auditoria) |
+
+Escolhas de implementação da fatia 2 (sem regra nova, para revisão):
+- O cargo usado no rate card é o `job_title` atual da pessoa.
+- Mudar a data do apontamento busca a taxa vigente na nova data; mudar só as horas mantém a taxa congelada.
+- NUC-06: membro sem % não conta; data nula = período aberto daquele lado; contam só membros não arquivados de projetos `active`. O título do alerta aponta o primeiro dia acima de 100%.
+- Horas > 0, sem limite diário (a spec não fixa um).
+- Ao realocar uma pessoa num papel que tinha sido arquivado, o registro arquivado volta a valer (a unicidade é por projeto, pessoa e papel).
+
 Escolhas de implementação (sem regra nova, registradas para revisão):
 - A 5ª senha errada já responde 423 (USR-07) informando o bloqueio; a 6ª, mesmo certa, também.
 - Senha e hash nunca entram na auditoria; a troca aparece como `"password_changed": true`.
@@ -65,7 +98,10 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-Nenhuma. As 7 perguntas da revisão da fatia 1 foram respondidas em 03/12/2026 (tabela de decisões acima).
+1. **Leitura de ausências:** hoje todos os perfis consultam as ausências, com o motivo (férias, licença, outro), seguindo a regra de Pessoas. Restringir a leitura ou ocultar o motivo para Colaborador e Leitor?
+2. **Apontamento em projeto encerrado ou cancelado:** hoje só se exige ser membro (não arquivado). Recusar quando o projeto não está `active`?
+
+(As 7 perguntas da revisão da fatia 1 foram respondidas em 03/12/2026.)
 
 ### Revisão do spec-reviewer (03/12/2026)
 
@@ -90,4 +126,11 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 - Fatia 1:
   - Regras transferidas: ver a tabela acima.
   - Criação de projeto pela API (`createProject` na matriz) fica para a fatia 3.
+- Fatia 2:
+  - Fatia 3: "exatamente um alvo" em `time_entry` (FKs para `task`, check `= 1`, aceitar o alvo no `timeEntryInputSchema`).
+  - Fatias 3+: mudar o status ou arquivar um projeto precisa chamar `evaluateOverload` para as pessoas alocadas nele.
+  - Fatia 9: ausência no mapa de capacidade; painel de alertas (reconhecer, dono).
+  - Sem teste de concorrência para NUC-06. Há lock advisory por pessoa e índice único `alert_open_uq`.
+  - Editar ausência não existe (só criar e arquivar).
+  - As telas não foram conferidas no tema escuro.
 - ~~Exportar as abas "Modelo de dados" e "Gabaritos de teste"~~ — feito em 03/12/2026 (`docs/spec/13` e `14`).

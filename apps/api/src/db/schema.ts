@@ -19,10 +19,12 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import {
   ABSENCE_REASONS,
+  ALERT_SEVERITIES,
   AUDIT_ACTIONS,
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_TYPES,
@@ -49,6 +51,7 @@ export const projectTypeEnum = pgEnum("project_type", PROJECT_TYPES);
 export const projectStatusEnum = pgEnum("project_status", PROJECT_STATUSES);
 export const projectPhaseEnum = pgEnum("project_phase", PROJECT_PHASES);
 export const projectRoleEnum = pgEnum("project_role", PROJECT_ROLES);
+export const alertSeverityEnum = pgEnum("alert_severity", ALERT_SEVERITIES);
 
 // ---------- colunas padrão ----------
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: "string" });
@@ -302,6 +305,65 @@ export const projectMember = pgTable(
   (t) => [
     unique("project_member_uq").on(t.projectId, t.personId, t.role),
     index("project_member_person_idx").on(t.personId),
+  ],
+);
+
+// ---------- horas (fatia 2) ----------
+/**
+ * Apontamento de horas. NUC-07: a taxa é resolvida e congelada na gravação.
+ * Decisão do Igor (03/12/2026): nesta fatia o alvo é opcional (no máximo um);
+ * "exatamente um alvo" entra na fatia 3, junto das FKs para task, backlog_item
+ * e ops_card.
+ */
+export const timeEntry = pgTable(
+  "time_entry",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id),
+    taskId: uuid("task_id"),
+    backlogItemId: uuid("backlog_item_id"),
+    opsCardId: uuid("ops_card_id"),
+    workDate: date("work_date").notNull(),
+    hours: numeric("hours", { precision: 5, scale: 2 }).notNull(),
+    description: text("description"),
+    hourlyRateApplied: numeric("hourly_rate_applied", { precision: 10, scale: 2 }).notNull(),
+    cost: numeric("cost", { precision: 14, scale: 2 }).notNull(),
+  },
+  (t) => [
+    check("time_entry_hours_positive", sql`${t.hours} > 0`),
+    check("time_entry_at_most_one_target", sql`num_nonnulls(${t.taskId}, ${t.backlogItemId}, ${t.opsCardId}) <= 1`),
+    index("time_entry_person_date_idx").on(t.personId, t.workDate),
+    index("time_entry_project_date_idx").on(t.projectId, t.workDate),
+  ],
+);
+
+// ---------- alertas (tabela do modelo; painel na fatia 9) ----------
+export const alert = pgTable(
+  "alert",
+  {
+    ...standard(),
+    projectId: uuid("project_id").references(() => project.id),
+    ruleCode: text("rule_code").notNull(),
+    severity: alertSeverityEnum("severity").notNull(),
+    title: text("title").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    ownerPersonId: uuid("owner_person_id").references(() => person.id),
+    openedAt: tstz("opened_at").notNull().defaultNow(),
+    acknowledgedBy: uuid("acknowledged_by").references(() => appUser.id),
+    acknowledgedAt: tstz("acknowledged_at"),
+    resolvedAt: tstz("resolved_at"),
+  },
+  (t) => [
+    // §13: único aberto por (rule_code, entity_id).
+    uniqueIndex("alert_open_uq")
+      .on(t.orgId, t.ruleCode, t.entityId)
+      .where(sql`${t.resolvedAt} IS NULL AND ${t.archivedAt} IS NULL`),
   ],
 );
 

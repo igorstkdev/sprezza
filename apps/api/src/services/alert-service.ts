@@ -1,0 +1,81 @@
+// Alertas (modelo de dados: tabela `alert`). Um só aberto por
+// (rule_code, entity_id); resolve quando a condição some. O painel completo
+// (reconhecer, donos, saúde) vem na fatia 9.
+import { sql, type SQL } from "drizzle-orm";
+import type { AlertSeverity } from "@sprezza/shared";
+import { withTx, type Db, type Tx } from "../db/client.js";
+import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+
+export interface AlertDto {
+  id: string;
+  ruleCode: string;
+  severity: AlertSeverity;
+  title: string;
+  entityType: string;
+  entityId: string;
+  projectId: string | null;
+  openedAt: string;
+  resolvedAt: string | null;
+}
+
+export interface AlertCondition {
+  ruleCode: string;
+  severity: AlertSeverity;
+  title: string;
+  entityType: string;
+  entityId: string;
+  projectId?: string | null;
+}
+
+/** Abre o alerta, ou atualiza o título do que já está aberto. */
+export async function raiseAlert(tx: Tx, a: AlertCondition): Promise<void> {
+  const open = await tx.execute<{ id: string; title: string; severity: string } & Record<string, unknown>>(
+    sql`select id, title, severity::text from alert
+        where rule_code = ${a.ruleCode} and entity_id = ${a.entityId}
+          and resolved_at is null and archived_at is null
+        for update`,
+  );
+  const cur = open.rows[0];
+  if (cur) {
+    if (cur.title !== a.title || cur.severity !== a.severity) {
+      await tx.execute(sql`update alert set title = ${a.title}, severity = ${a.severity} where id = ${cur.id}`);
+    }
+    return;
+  }
+  await tx.execute(
+    sql`insert into alert (rule_code, severity, title, entity_type, entity_id, project_id)
+        values (${a.ruleCode}, ${a.severity}, ${a.title}, ${a.entityType}, ${a.entityId}, ${a.projectId ?? null})`,
+  );
+}
+
+/** A condição sumiu: fecha o alerta aberto, se houver. */
+export async function resolveAlert(tx: Tx, ruleCode: string, entityId: string): Promise<void> {
+  await tx.execute(
+    sql`update alert set resolved_at = now()
+        where rule_code = ${ruleCode} and entity_id = ${entityId}
+          and resolved_at is null and archived_at is null`,
+  );
+}
+
+/** PMO vê todos; Gestor, os ligados aos projetos em que é Gerente/Responsável. */
+export function listAlerts(db: Db, auth: AuthCtx, f: { openOnly?: boolean } = {}): Promise<AlertDto[]> {
+  assertCan(auth, "viewAlerts");
+  const where: SQL[] = [sql`a.archived_at is null`];
+  if (f.openOnly) where.push(sql`a.resolved_at is null`);
+  if (auth.role !== "pmo") {
+    const mine = sql`select m.project_id from project_member m
+      where m.person_id = ${auth.personId} and m.role in ('project_manager', 'responsible') and m.archived_at is null`;
+    where.push(sql`(a.project_id in (${mine}) or (a.entity_type = 'person' and a.entity_id in (
+      select x.person_id from project_member x where x.archived_at is null and x.project_id in (${mine}))))`);
+  }
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const r = await tx.execute<AlertDto & Record<string, unknown>>(
+      sql`select a.id, a.rule_code as "ruleCode", a.severity, a.title, a.entity_type as "entityType",
+            a.entity_id as "entityId", a.project_id as "projectId",
+            a.opened_at::text as "openedAt", a.resolved_at::text as "resolvedAt"
+          from alert a where ${sql.join(where, sql` and `)}
+          order by a.resolved_at is not null, a.opened_at desc`,
+    );
+    return r.rows;
+  });
+}
