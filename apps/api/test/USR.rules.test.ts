@@ -298,5 +298,37 @@ describe("USR", () => {
   });
 
   // Regras transferidas (docs/progresso.md, "Regras transferidas").
-  test.todo("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto — fatia 6 (Gerente/Patrocinador na fatia 4)");
+  test.todo("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto — fatia 6 (PO e SM)");
+
+  test("USR-06 desativar o Gerente ou o Patrocinador de um Tradicional ativo é recusado e indica o projeto", async () => {
+    const org = await s.newOrg(["admin", "pmo", "manager", "contributor", "manager"]);
+    const [adminU, pmoU, mgrU, sponsorU, otherU] = org.list as [
+      (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0],
+    ];
+    const pmo = await s.login(pmoU);
+    const p = await s.call(pmo, "POST", "/api/projects", {
+      code: `TR-${org.tag}`, name: "ERP", type: "traditional", startDate: "2027-04-12",
+      sponsorPersonId: sponsorU.personId, managerPersonId: mgrU.personId,
+    });
+    expect(p.statusCode, p.body).toBe(201);
+    const admin = await s.login(adminU);
+    for (const u of [mgrU, sponsorU]) {
+      const r = await s.call(admin, "POST", `/api/users/${u.userId}/deactivate`);
+      expect(r.statusCode).toBe(409);
+      expect(r.json().code).toBe("USR-06");
+      expect(r.json().missing[0]).toContain(`TR-${org.tag}`);
+      const { rows } = await s.ownerQuery(org.orgId, "select active from app_user where id = $1", [u.userId]);
+      expect(rows[0]!.active).toBe(true);
+      // Arquivar a Pessoa também é recusado.
+      const arch = await s.call(pmo, "DELETE", `/api/persons/${u.personId}`);
+      expect(arch.statusCode).toBe(409);
+      expect(arch.json().code).toBe("USR-06");
+    }
+    // Inativar a Pessoa pelo cadastro também é recusado.
+    const inactive = await s.call(pmo, "PATCH", `/api/persons/${mgrU.personId}`, { active: false });
+    expect(inactive.statusCode).toBe(409);
+    expect(inactive.json().code).toBe("USR-06");
+    // Quem não ocupa papel obrigatório é desativado normalmente.
+    expect((await s.call(admin, "POST", `/api/users/${otherU.userId}/deactivate`)).statusCode).toBe(200);
+  });
 });

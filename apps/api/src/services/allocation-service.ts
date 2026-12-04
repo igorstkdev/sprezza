@@ -113,10 +113,28 @@ export async function evaluateOverload(tx: Tx, personId: string): Promise<RuleWa
   return [{ code: OVERLOAD, message }];
 }
 
+/**
+ * Decisão do Igor (04/12/2026): no Tradicional, patrocinador e gerente só mudam
+ * pela ação própria do PMO; a tela de Membros não inclui nem arquiva esses papéis.
+ */
+async function assertNotRequiredRole(tx: Tx, projectId: string, role: string): Promise<void> {
+  if (role !== "sponsor" && role !== "project_manager") return;
+  const r = await tx.execute<{ type: string } & Record<string, unknown>>(
+    sql`select type::text as type from project where id = ${projectId}`,
+  );
+  const type = r.rows[0]?.type;
+  if (type === "traditional" || type === "hybrid") {
+    throw new RuleError(422, "VALIDATION", "Patrocinador e gerente mudam só pela ação própria do PMO.", [
+      "Usar \"Trocar patrocinador ou gerente\" (PMO)",
+    ]);
+  }
+}
+
 export function addMember(db: Db, auth: AuthCtx, projectId: string, input: MemberInput) {
   assertCan(auth, "manageAllocations");
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
+    await assertNotRequiredRole(tx, projectId, input.role);
     const [p] = await tx.select({ id: person.id }).from(person).where(and(eq(person.id, input.personId), isNull(person.archivedAt)));
     if (!p) throw notFound("Pessoa");
     assertPeriod(input.startDate, input.endDate);
@@ -176,6 +194,7 @@ export function archiveMember(db: Db, auth: AuthCtx, projectId: string, id: stri
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
     const cur = await getOne(tx, projectId, id);
+    await assertNotRequiredRole(tx, projectId, cur.role);
     await tx.update(projectMember).set({ archivedAt: sql`now()` }).where(eq(projectMember.id, id));
     const warnings = await evaluateOverload(tx, cur.personId);
     await refreshOverdueOwners(tx, projectId);

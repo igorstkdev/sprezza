@@ -17,6 +17,7 @@ import { correctionRoutes } from "./routes/corrections.js";
 import { auditRoutes } from "./routes/audit.js";
 import { absenceRoutes, alertRoutes, memberRoutes, rateCardRoutes, timeEntryRoutes } from "./routes/slice2.js";
 import { simpleProjectRoutes, simpleStatusRoutes } from "./routes/simple.js";
+import { traditionalRoutes } from "./routes/traditional.js";
 import { scheduleDailySweep } from "./services/sweep-service.js";
 
 declare module "fastify" {
@@ -145,6 +146,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(timeEntryRoutes(deps), { prefix: "/api/time-entries" });
   await app.register(alertRoutes(deps), { prefix: "/api/alerts" });
   await app.register(simpleProjectRoutes(deps), { prefix: "/api/projects" });
+  await app.register(traditionalRoutes(deps), { prefix: "/api/projects" });
   await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);

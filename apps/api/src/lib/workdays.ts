@@ -59,3 +59,42 @@ export function finishAfter(start: string, workdays: number, cal: WorkCalendar):
   for (let left = workdays - 1; left > 0; left--) d = nextWorkday(d, cal);
   return d;
 }
+
+/** O próprio dia, se útil; senão o próximo dia útil. */
+export function workdayOnOrAfter(iso: string, cal: WorkCalendar): string {
+  return isWorkday(iso, cal) ? iso : nextWorkday(iso, cal);
+}
+
+/**
+ * Datas dos índices de dia útil 0..count-1 do CPM (fatia 4). O dia 0 é o
+ * primeiro dia útil em ou após `start`.
+ */
+export function workdaySeries(start: string, count: number, cal: WorkCalendar): string[] {
+  const out: string[] = [];
+  if (count <= 0) return out;
+  let d = workdayOnOrAfter(start, cal);
+  out.push(d);
+  while (out.length < count) {
+    d = nextWorkday(d, cal);
+    out.push(d);
+  }
+  return out;
+}
+
+/**
+ * Datas de calendário de uma tarefa do CPM (término exclusivo em índice).
+ * Decisão do Igor (04/12/2026): o marco (duração 0) aparece no dia útil
+ * anterior ao seu índice — o dia do término da antecessora; no dia 0, no
+ * início do projeto.
+ */
+export function cpmDates(
+  earlyStart: number,
+  earlyFinish: number,
+  series: readonly string[],
+): { start: string; finish: string } {
+  if (earlyFinish <= earlyStart) {
+    const d = series[Math.max(earlyStart - 1, 0)]!;
+    return { start: d, finish: d };
+  }
+  return { start: series[earlyStart]!, finish: series[earlyFinish - 1]! };
+}

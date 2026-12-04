@@ -36,6 +36,30 @@ export function TextField({
   );
 }
 
+export function TextAreaField({
+  label,
+  className = "",
+  ...rest
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
+  const id = useId();
+  return (
+    <div className={`flex flex-col gap-1.5 ${className}`}>
+      <label htmlFor={id} className="text-label">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        rows={3}
+        className={
+          "px-3 py-2 rounded-md border border-border-strong bg-surface text-text transition-colors duration-150 ease-out resize-y " +
+          "focus:outline-none focus:border-accent focus:ring-3 focus:ring-accent-soft read-only:bg-surface-muted"
+        }
+        {...rest}
+      />
+    </div>
+  );
+}
+
 export function SelectField({
   label,
   options,

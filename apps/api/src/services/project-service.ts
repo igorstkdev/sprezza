@@ -1,4 +1,4 @@
-// Visibilidade de projetos (USR-05) e criação (fatia 3: só o tipo Simples).
+// Visibilidade de projetos (USR-05) e criação (Simples na fatia 3, Tradicional na fatia 4).
 import { sql, type SQL } from "drizzle-orm";
 import type { HealthLevel, ProjectInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
@@ -16,6 +16,11 @@ export interface ProjectSummary {
   phase: string | null;
   startDate: string | null;
   endDate: string | null;
+  sponsorPersonId: string | null;
+  sponsorName: string | null;
+  managerPersonId: string | null;
+  managerName: string | null;
+  promotedFromSimpleAt: string | null;
   /** Saúde calculada (§8.1); null enquanto o tipo não tem cálculo. */
   health: { overall: HealthLevel; schedule: HealthLevel } | null;
 }
@@ -33,7 +38,10 @@ function visibleTo(auth: AuthCtx): SQL {
 }
 
 const COLUMNS = sql`p.id, p.code, p.name, p.type, p.status, p.phase,
-  p.start_date as "startDate", p.end_date as "endDate",
+  p.start_date::text as "startDate", p.end_date::text as "endDate",
+  p.sponsor_person_id as "sponsorPersonId", (select name from person where id = p.sponsor_person_id) as "sponsorName",
+  p.manager_person_id as "managerPersonId", (select name from person where id = p.manager_person_id) as "managerName",
+  p.promoted_from_simple_at as "promotedFromSimpleAt",
   (select json_build_object('overall', h.overall, 'schedule', h.schedule)
      from project_health h where h.project_id = p.id) as health`;
 
@@ -124,23 +132,49 @@ export function assertVisible(a: ProjectAccess): void {
   }
 }
 
+/** Decisão do Igor (04/12/2026): patrocinador e gerente são pessoas diferentes. */
+export function assertDistinctRoles(sponsor: string | null | undefined, manager: string | null | undefined): void {
+  if (sponsor && manager && sponsor === manager) {
+    throw new RuleError(422, "VALIDATION", "Patrocinador e gerente precisam ser pessoas diferentes.", [
+      "Patrocinador diferente do gerente do projeto",
+    ]);
+  }
+}
+
+/** Pessoa ativa do cadastro, ou recusa com o rótulo do campo. */
+export async function assertActivePerson(tx: Tx, personId: string, label: string): Promise<void> {
+  const p = await tx.execute(sql`select 1 from person where id = ${personId} and archived_at is null and active`);
+  if (!p.rows[0]) {
+    throw new RuleError(422, "VALIDATION", `${label}: escolha uma pessoa ativa do cadastro.`, [label]);
+  }
+}
+
+async function insertedSummary(tx: Tx, id: string): Promise<ProjectSummary> {
+  const out = await tx.execute<ProjectSummary & Record<string, unknown>>(sql`select ${COLUMNS} from project p where p.id = ${id}`);
+  return out.rows[0]!;
+}
+
 /**
- * Criação de projeto (§2.6: PMO e Gestor). Fatia 3: só o tipo Simples.
- * Decisão do Igor (04/12/2026): o Gestor que cria vira Responsável; o PMO indica o Responsável.
+ * Criação de projeto (§2.6: PMO e Gestor).
+ * Simples (decisão do Igor, 04/12/2026): o Gestor que cria vira Responsável; o PMO indica.
+ * Tradicional (fatia 4): patrocinador, gerente e início obrigatórios; nasce na
+ * Iniciação com o TAP em rascunho. O Gestor que cria vira o Gerente.
+ * Scrum e Híbrido chegam nas fatias 6 e 7.
  */
 export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
   assertCan(auth, "createProject");
+  if (input.startDate && input.endDate && input.endDate < input.startDate) {
+    throw new RuleError(422, "VALIDATION", "Período do projeto inválido.", ["Término em ou após o início"]);
+  }
+  if (input.type === "traditional") return createTraditional(db, auth, input);
   if (input.type !== "simple") {
-    throw new RuleError(422, "VALIDATION", "Por enquanto só é possível criar projetos do tipo Simples.", [
-      "Tipo Simples (Tradicional, Scrum e Híbrido chegam nas próximas versões)",
+    throw new RuleError(422, "VALIDATION", "Por enquanto só é possível criar projetos Simples ou Tradicionais.", [
+      "Tipo Simples ou Tradicional (Scrum e Híbrido chegam nas próximas versões)",
     ]);
   }
   const responsible = auth.role === "manager" ? auth.personId : input.responsiblePersonId;
   if (!responsible) {
     throw new RuleError(422, "VALIDATION", "Indique quem é o Responsável do projeto.", ["Responsável do projeto"]);
-  }
-  if (input.startDate && input.endDate && input.endDate < input.startDate) {
-    throw new RuleError(422, "VALIDATION", "Período do projeto inválido.", ["Término em ou após o início"]);
   }
   return withTx(db, dbCtx(auth), async (tx) => {
     const p = await tx.execute<{ id: string } & Record<string, unknown>>(
@@ -162,11 +196,45 @@ export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
       sql`insert into project_member (project_id, person_id, role) values (${id}, ${responsible}, 'responsible')`,
     );
     await recomputeSimpleHealth(tx, id, await orgToday(tx));
-    const out = await tx.execute<ProjectSummary & Record<string, unknown>>(
-      sql`select ${COLUMNS} from project p where p.id = ${id}`,
-    );
-    return out.rows[0]!;
+    return insertedSummary(tx, id);
   });
+}
+
+function createTraditional(db: Db, auth: AuthCtx, input: ProjectInput) {
+  const manager = auth.role === "manager" ? auth.personId : input.managerPersonId;
+  const missing: string[] = [];
+  if (!input.sponsorPersonId) missing.push("Patrocinador");
+  if (!manager) missing.push("Gerente do projeto");
+  if (!input.startDate) missing.push("Data de início do projeto");
+  if (missing.length) {
+    throw new RuleError(422, "VALIDATION", "Faltam dados obrigatórios do projeto Tradicional.", missing);
+  }
+  assertDistinctRoles(input.sponsorPersonId, manager);
+  return withTx(db, dbCtx(auth), async (tx) => {
+    await assertActivePerson(tx, input.sponsorPersonId!, "Patrocinador");
+    await assertActivePerson(tx, manager!, "Gerente do projeto");
+    const r = await tx.execute<{ id: string } & Record<string, unknown>>(
+      sql`insert into project (code, name, type, phase, sponsor_person_id, manager_person_id, department,
+                               description, start_date, end_date)
+          values (${input.code}, ${input.name}, 'traditional', 'initiation', ${input.sponsorPersonId!}, ${manager!},
+                  ${input.department ?? null}, ${input.description ?? null}, ${input.startDate!}, ${input.endDate ?? null})
+          returning id`,
+    );
+    const id = r.rows[0]!.id;
+    await addRequiredRoles(tx, id, input.sponsorPersonId!, manager!);
+    await tx.execute(sql`insert into charter (project_id) values (${id})`);
+    return insertedSummary(tx, id);
+  });
+}
+
+/** Patrocinador e Gerente como membros do projeto (§2.1, papéis do Tradicional). */
+export async function addRequiredRoles(tx: Tx, projectId: string, sponsor: string, manager: string): Promise<void> {
+  for (const [person, role] of [[sponsor, "sponsor"], [manager, "project_manager"]] as const) {
+    await tx.execute(
+      sql`insert into project_member (project_id, person_id, role) values (${projectId}, ${person}, ${role})
+          on conflict on constraint project_member_uq do update set archived_at = null`,
+    );
+  }
 }
 
 /**

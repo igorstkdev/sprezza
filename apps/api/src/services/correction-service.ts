@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import { CORRECTION_REASON_MIN, type RuleWarning } from "@sprezza/shared";
 import { evaluateOverload } from "./allocation-service.js";
+import { recomputeCpm } from "./schedule-service.js";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
@@ -80,6 +81,22 @@ export async function correctRecord(
           where id = ${input.entityId} and archived_at is null for update`,
     );
     if (!cur.rows[0]) throw notFound("Registro");
+    let predictive = false;
+    if (input.entityType === "project") {
+      const t = await tx.execute<{ type: string } & Record<string, unknown>>(
+        sql`select type::text as type from project where id = ${input.entityId}`,
+      );
+      predictive = t.rows[0]?.type === "traditional" || t.rows[0]?.type === "hybrid";
+      // Decisão do Igor (04/12/2026): patrocinador e gerente do Tradicional só
+      // mudam pela ação própria do PMO ("Trocar patrocinador ou gerente").
+      const roles = fields.filter((f) => f === "sponsor_person_id" || f === "manager_person_id");
+      if (predictive && roles.length) {
+        throw new RuleError(422, "COR-02", "Patrocinador e gerente mudam pela ação própria, não por correção.", [
+          `Remover da correção: ${roles.join(", ")}`,
+          "Usar \"Trocar patrocinador ou gerente\" (PMO)",
+        ]);
+      }
+    }
     if (!cur.rows[0].changed) {
       throw new RuleError(422, "COR-02", "Nada a corrigir: os valores informados são iguais aos atuais.", [
         "Ao menos um campo com valor diferente do atual",
@@ -95,6 +112,8 @@ export async function correctRecord(
     await setAuditTag(tx, null, null);
     if (!r.rowCount) throw notFound("Registro");
     // Corrigir % ou período de alocação reavalia a sobrecarga (NUC-06).
+    // TRD-07: corrigir o início do Tradicional recalcula o cronograma.
+    if (predictive && fields.includes("start_date")) await recomputeCpm(tx, input.entityId);
     let warnings: RuleWarning[] = [];
     if (input.entityType === "project_member") {
       const m = await tx.execute<{ person_id: string } & Record<string, unknown>>(

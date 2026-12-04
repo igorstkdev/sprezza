@@ -6,7 +6,7 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { appUser, person, userSession } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound } from "../lib/errors.js";
-import { assertAnotherActiveAdmin, lockActiveAdmins } from "./user-service.js";
+import { assertAnotherActiveAdmin, assertNoRequiredRole, lockActiveAdmins } from "./user-service.js";
 import { resolveAlert } from "./alert-service.js";
 
 const columns = {
@@ -65,6 +65,8 @@ export function updatePerson(db: Db, auth: AuthCtx, id: string, input: Partial<P
   assertCan(auth, "managePersons");
   return withTx(db, dbCtx(auth), async (tx) => {
     await getOne(tx, id);
+    // USR-06: inativar a Pessoa também exige substituí-la antes nos papéis obrigatórios.
+    if (input.active === false) await assertNoRequiredRole(tx, id);
     const row = toRow(input);
     if (Object.keys(row).length) await tx.update(person).set(row).where(eq(person.id, id));
     return getOne(tx, id);
@@ -84,6 +86,8 @@ export function archivePerson(db: Db, auth: AuthCtx, id: string) {
       .from(appUser)
       .where(and(eq(appUser.personId, id), isNull(appUser.archivedAt)));
     for (const u of users) if (admins.includes(u.id)) assertAnotherActiveAdmin(admins, u.id);
+    // USR-06: Patrocinador ou Gerente de projeto ativo precisa ser substituído antes.
+    await assertNoRequiredRole(tx, id);
     await tx.update(person).set({ archivedAt: sql`now()` }).where(eq(person.id, id));
     // A pessoa saiu do cadastro: o alerta de sobrecarga dela (NUC-06) se encerra.
     await resolveAlert(tx, "NUC-06", id);

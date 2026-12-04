@@ -40,6 +40,8 @@ import {
   TASK_KINDS,
   TASK_STATUSES,
   THEMES,
+  WBS_EXECUTION_MODES,
+  WBS_KINDS,
 } from "@sprezza/shared";
 
 // ---------- enums ----------
@@ -60,6 +62,8 @@ export const taskStatusEnum = pgEnum("task_status", TASK_STATUSES);
 export const taskKindEnum = pgEnum("task_kind", TASK_KINDS);
 export const dependencyTypeEnum = pgEnum("dependency_type", DEPENDENCY_TYPES);
 export const healthLevelEnum = pgEnum("health_level", HEALTH_LEVELS);
+export const wbsKindEnum = pgEnum("wbs_kind", WBS_KINDS);
+export const wbsExecutionModeEnum = pgEnum("wbs_execution_mode", WBS_EXECUTION_MODES);
 
 // ---------- colunas padrão ----------
 const tstz = (name: string) => timestamp(name, { withTimezone: true, mode: "string" });
@@ -376,8 +380,8 @@ export const task = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => project.id),
-    /** FK para wbs_node entra na fatia 4. No Simples é sempre nulo. */
-    wbsNodeId: uuid("wbs_node_id"),
+    /** Tradicional: pacote de trabalho (obrigatório, checado por trigger). Simples: nulo. */
+    wbsNodeId: uuid("wbs_node_id").references(() => wbsNode.id),
     groupName: text("group_name"),
     code: text("code").notNull(),
     name: text("name").notNull(),
@@ -490,3 +494,81 @@ export type AuditRow = Record<string, unknown> & {
   ip: string | null;
   occurred_at: string;
 };
+
+// ---------- Tradicional (fatia 4) ----------
+
+/**
+ * TAP (§4.2). O modelo usa project_id como chave; aqui há `id` próprio (o
+ * trigger de auditoria usa `id` como entidade) e project_id único.
+ * `key_stakeholders` não está no modelo §13, mas é campo obrigatório do TAP.
+ */
+export const charter = pgTable(
+  "charter",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    objective: text("objective"),
+    justification: text("justification"),
+    macroScope: text("macro_scope"),
+    outOfScope: text("out_of_scope"),
+    assumptions: text("assumptions"),
+    constraints: text("constraints"),
+    keyMilestones: jsonb("key_milestones").notNull().default([]),
+    estimatedBudget: numeric("estimated_budget", { precision: 14, scale: 2 }),
+    keyStakeholders: text("key_stakeholders"),
+    successCriteria: text("success_criteria"),
+    approvedBy: uuid("approved_by").references(() => appUser.id),
+    approvedAt: tstz("approved_at"),
+  },
+  (t) => [uniqueIndex("charter_project_uq").on(t.projectId)],
+);
+
+/** EAP (§4.3): Fase → Entrega → Pacote de trabalho. Código gerado pela posição. */
+export const wbsNode = pgTable(
+  "wbs_node",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    parentId: uuid("parent_id"),
+    kind: wbsKindEnum("kind").notNull(),
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    rank: text("rank").notNull(),
+    responsiblePersonId: uuid("responsible_person_id").references(() => person.id),
+    acceptanceCriteria: text("acceptance_criteria"),
+    dictionary: text("dictionary"),
+    /** Horas e custo do pacote: decisão do Igor (04/12/2026) = soma das tarefas, calculada; colunas ficam nulas. */
+    plannedHours: numeric("planned_hours", { precision: 10, scale: 2 }),
+    plannedCost: numeric("planned_cost", { precision: 14, scale: 2 }),
+    executionMode: wbsExecutionModeEnum("execution_mode").notNull().default("predictive"),
+    acceptedBy: uuid("accepted_by").references(() => appUser.id),
+    acceptedAt: tstz("accepted_at"),
+  },
+  (t) => [
+    index("wbs_node_project_idx").on(t.projectId, t.parentId, t.rank),
+    check(
+      "wbs_node_parent_by_kind",
+      sql`(${t.kind} = 'phase' AND ${t.parentId} IS NULL) OR (${t.kind} <> 'phase' AND ${t.parentId} IS NOT NULL)`,
+    ),
+    check("wbs_node_agile_only_package", sql`${t.executionMode} = 'predictive' OR ${t.kind} = 'work_package'`),
+  ],
+);
+
+/** Resultado do CPM (TRD-07). Só o serviço de CPM escreve. Índices de dia útil; término exclusivo. */
+export const cpmResult = pgTable("cpm_result", {
+  taskId: uuid("task_id")
+    .primaryKey()
+    .references(() => task.id),
+  orgId: orgIdColumn(),
+  earlyStart: integer("early_start").notNull(),
+  earlyFinish: integer("early_finish").notNull(),
+  lateStart: integer("late_start").notNull(),
+  lateFinish: integer("late_finish").notNull(),
+  totalFloat: integer("total_float").notNull(),
+  isCritical: boolean("is_critical").notNull(),
+  computedAt: tstz("computed_at").notNull().defaultNow(),
+});

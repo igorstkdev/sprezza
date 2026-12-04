@@ -91,7 +91,9 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const { session } = useSession();
   // Só esconde o campo; o servidor decide (Gestor vira Responsável sozinho).
   const askResponsible = session?.user.globalRole === "pmo";
-  const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), enabled: askResponsible });
+  const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
+  const [kind, setKind] = useState<"simple" | "traditional">("simple");
+  const [sponsorId, setSponsorId] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [responsibleId, setResponsibleId] = useState("");
@@ -102,14 +104,25 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      const p = await api<Project>("POST", "/api/projects", {
-        code,
-        name,
-        type: "simple",
-        ...(responsibleId ? { responsiblePersonId: responsibleId } : {}),
-        ...(start ? { startDate: start } : {}),
-        ...(end ? { endDate: end } : {}),
-      });
+      const body =
+        kind === "traditional"
+          ? {
+              code,
+              name,
+              type: "traditional",
+              startDate: start,
+              sponsorPersonId: sponsorId,
+              ...(responsibleId ? { managerPersonId: responsibleId } : {}),
+            }
+          : {
+              code,
+              name,
+              type: "simple",
+              ...(responsibleId ? { responsiblePersonId: responsibleId } : {}),
+              ...(start ? { startDate: start } : {}),
+              ...(end ? { endDate: end } : {}),
+            };
+      const p = await api<Project>("POST", "/api/projects", body);
       toast(t.projects3.created);
       void qc.invalidateQueries({ queryKey: ["projects"] });
       onCreated(p.id);
@@ -119,22 +132,57 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   }
 
   return (
-    <Dialog open onClose={onClose} title={t.projects3.new}>
+    <Dialog open onClose={onClose} title={t.projects3.new} width={500}>
       <form onSubmit={submit} className="flex flex-col gap-4">
+        <fieldset className="m-0 p-0 border-0 flex flex-col gap-1.5">
+          <legend className="p-0 mb-1.5 text-label">{t.newProject.type}</legend>
+          <div className="grid grid-cols-2 gap-3">
+            {(["simple", "traditional"] as const).map((k) => (
+              <label
+                key={k}
+                className={
+                  "flex flex-col gap-0.5 p-3 rounded-md border cursor-pointer transition-colors duration-150 ease-out has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent " +
+                  (kind === k ? "border-accent bg-accent-soft" : "border-border-strong bg-surface hover:bg-surface-muted")
+                }
+              >
+                <input type="radio" name="project-kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="sr-only" />
+                <span className="font-medium">{t.newProject[k]}</span>
+                <span className="text-caption text-text-muted">{t.newProject[`${k}Hint` as const]}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <TextField label={t.projects3.code} value={code} onChange={(e) => setCode(e.target.value)} required />
         <TextField label={t.projects3.name} value={name} onChange={(e) => setName(e.target.value)} required />
-        {askResponsible && (
+        {kind === "traditional" && (
           <SelectField
-            label={t.projects3.responsible}
-            value={responsibleId}
-            onChange={(e) => setResponsibleId(e.target.value)}
-            options={[{ value: "", label: t.projects3.chooseResponsible }, ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name }))]}
+            label={t.newProject.sponsor}
+            value={sponsorId}
+            onChange={(e) => setSponsorId(e.target.value)}
+            required
+            options={[{ value: "", label: t.newProject.chooseSponsor }, ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name }))]}
           />
         )}
-        <div className="grid grid-cols-2 gap-4">
-          <TextField label={t.projects3.startDate} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
-          <TextField label={t.projects3.endDate} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
-        </div>
+        {askResponsible && (
+          <SelectField
+            label={kind === "traditional" ? t.newProject.manager : t.projects3.responsible}
+            value={responsibleId}
+            onChange={(e) => setResponsibleId(e.target.value)}
+            required={kind === "traditional"}
+            options={[
+              { value: "", label: kind === "traditional" ? t.newProject.chooseManager : t.projects3.chooseResponsible },
+              ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
+        )}
+        {kind === "traditional" ? (
+          <TextField label={t.newProject.startDate} type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
+        ) : (
+          <div className="grid grid-cols-2 gap-4">
+            <TextField label={t.projects3.startDate} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+            <TextField label={t.projects3.endDate} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
+          </div>
+        )}
         {error && <BlockedPanel error={error} />}
         <div className="flex justify-end gap-2.5">
           <Button onClick={onClose}>{t.common.cancel}</Button>

@@ -23,6 +23,8 @@ export const CAPABILITIES = {
   /** Alertas: PMO todos; Gestor os das pessoas dos seus projetos. */
   viewAlerts: ["pmo", "manager"],
   createProject: ["pmo", "manager"],
+  /** Trocar patrocinador ou gerente do Tradicional: só o PMO (decisão do Igor, 04/12/2026). */
+  changeRequiredRoles: ["pmo"],
   /** Status configuráveis do Simples (§6.1): só o PMO. */
   manageSimpleStatuses: ["pmo"],
   viewFullPortfolio: ["pmo"],

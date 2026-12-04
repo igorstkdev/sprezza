@@ -90,5 +90,31 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
 };
 export const TASK_KINDS = ["task", "milestone"] as const;
 export const DEPENDENCY_TYPES = ["fs", "ss", "ff", "sf"] as const;
+export const DEPENDENCY_TYPE_LABELS: Record<(typeof DEPENDENCY_TYPES)[number], string> = {
+  fs: "TI",
+  ss: "II",
+  ff: "TT",
+  sf: "IT",
+};
+
+// ---------- Tradicional (fatia 4) ----------
+export type ProjectPhase = (typeof PROJECT_PHASES)[number];
+export const PROJECT_PHASE_LABELS: Record<ProjectPhase, string> = {
+  initiation: "Iniciação",
+  planning: "Planejamento",
+  execution: "Execução e controle",
+  closing: "Encerramento",
+  closed: "Encerrado",
+};
+/** EAP estrita: Fase → Entrega → Pacote de trabalho (§4.3). */
+export const WBS_KINDS = ["phase", "deliverable", "work_package"] as const;
+export type WbsKind = (typeof WBS_KINDS)[number];
+export const WBS_KIND_LABELS: Record<WbsKind, string> = {
+  phase: "Fase",
+  deliverable: "Entrega",
+  work_package: "Pacote de trabalho",
+};
+export const WBS_EXECUTION_MODES = ["predictive", "agile"] as const;
+
 export const HEALTH_LEVELS = ["green", "amber", "red", "n_a"] as const;
 export type HealthLevel = (typeof HEALTH_LEVELS)[number];

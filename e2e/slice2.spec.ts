@@ -54,6 +54,8 @@ test("NUC-07 PMO cadastra o valor/hora, a colaboradora aponta e o PMO vê o cust
 
   // PMO: custo nas horas do projeto.
   await openProject(pmo, PROJECTS.horas);
+  // E2E-A é Tradicional (fatia 4): as horas ficam na aba "Horas".
+  await pmo.getByRole("tab", { name: "Horas" }).click();
   await expect(pmo.getByRole("heading", { name: "Horas do projeto" })).toBeVisible();
   await expect(pmo.getByRole("row", { name: new RegExp(COLAB_NAME) }).filter({ hasText: "800,00" })).toBeVisible();
 });
@@ -61,7 +63,8 @@ test("NUC-07 PMO cadastra o valor/hora, a colaboradora aponta e o PMO vê o cust
 test("NUC-06 Gestor aloca 60% em quem já tem 60% e recebe o aviso de sobrecarga", async ({ page }) => {
   await login(page, USERS.gestor);
   await openProject(page, PROJECTS.horas);
-  // A primeira grade é a de Membros (a de horas vem depois).
+  // E2E-A é Tradicional (fatia 4): membros e alocação ficam na aba "Membros".
+  await page.getByRole("tab", { name: "Membros" }).click();
   const row = page.getByRole("row", { name: new RegExp(COLAB_NAME) }).first();
   await row.getByRole("button", { name: "Editar" }).click();
   const dialog = page.getByRole("dialog", { name: "Editar alocação" });

@@ -34,7 +34,7 @@ try {
     await mk(alfa, "pmo", "Paulo PMO", "pmo", "Analista de PMO");
     const gestor = await mk(alfa, "gestor", "Gabriela Gestora", "manager", "Gerente de Projetos");
     const colab = await mk(alfa, "colab", "Carlos Colaborador", "contributor", "Analista");
-    await mk(alfa, "leitor", "Lia Leitora", "viewer");
+    const leitor = await mk(alfa, "leitor", "Lia Leitora", "viewer");
     await mk(beta, "admin.beta", "Bruno Admin Beta", "admin");
     await mk(beta, "pmo.beta", "Beatriz PMO Beta", "pmo");
 
@@ -50,6 +50,7 @@ try {
       type: "traditional",
       members: [
         { personId: gestor.personId, role: "project_manager", allocationPct: 50 },
+        { personId: leitor.personId, role: "sponsor" },
         { personId: colab.personId, role: "team_member", allocationPct: 60, startDate: "2026-12-01", endDate: "2027-06-30" },
       ],
     });

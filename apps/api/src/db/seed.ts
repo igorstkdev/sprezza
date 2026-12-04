@@ -109,13 +109,25 @@ export interface SeedMember {
 export function createProject(
   pool: pg.Pool,
   orgId: string,
-  p: { code: string; name: string; type: ProjectType; members?: SeedMember[] },
+  p: { code: string; name: string; type: ProjectType; members?: SeedMember[]; startDate?: string },
 ): Promise<string> {
   return inOrg(pool, orgId, async (c) => {
+    // Tradicional (fatia 4): nasce na Iniciação, com início, patrocinador e
+    // gerente tirados dos membros (sponsor / project_manager), e o TAP vazio.
+    const predictive = p.type === "traditional" || p.type === "hybrid";
+    const pick = (role: string) => p.members?.find((m) => m.role === role)?.personId ?? null;
     const r = await c.query<{ id: string }>(
-      "insert into project (code, name, type) values ($1, $2, $3) returning id",
-      [p.code, p.name, p.type],
+      `insert into project (code, name, type, phase, start_date, sponsor_person_id, manager_person_id)
+       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      [
+        p.code, p.name, p.type,
+        predictive ? "initiation" : null,
+        p.startDate ?? (predictive ? "2027-01-04" : null),
+        predictive ? pick("sponsor") : null,
+        predictive ? pick("project_manager") : null,
+      ],
     );
+    if (p.type === "traditional") await c.query("insert into charter (project_id) values ($1)", [r.rows[0]!.id]);
     const id = r.rows[0]!.id;
     for (const m of p.members ?? []) {
       await c.query(
@@ -170,16 +182,39 @@ export function createTask(
 ): Promise<string> {
   // Roda como dono do banco (sem RLS): o status padrão é filtrado pela org à mão.
   return inOrg(pool, orgId, async (c) => {
+    // Tradicional/Híbrido: a tarefa fica num pacote de trabalho (fatia 4); usa
+    // (ou cria) o ramo "Geral" → "Geral" → "Geral" da EAP.
+    const type = (await c.query<{ type: string }>("select type::text as type from project where id = $1", [t.projectId])).rows[0]!.type;
+    let wbs: string | null = null;
+    if (type === "traditional" || type === "hybrid") {
+      const found = await c.query<{ id: string }>(
+        "select id from wbs_node where project_id = $1 and kind = 'work_package' and archived_at is null order by rank limit 1",
+        [t.projectId],
+      );
+      wbs = found.rows[0]?.id ?? null;
+      if (!wbs) {
+        const add = async (kind: string, parent: string | null, code: string) =>
+          (await c.query<{ id: string }>(
+            `insert into wbs_node (project_id, parent_id, kind, code, name, rank) values ($1, $2, $3, $4, 'Geral', 'i') returning id`,
+            [t.projectId, parent, kind, code],
+          )).rows[0]!.id;
+        const ph = await add("phase", null, "1");
+        const de = await add("deliverable", ph, "1.1");
+        wbs = await add("work_package", de, "1.1.1");
+      }
+    }
     const r = await c.query<{ id: string }>(
-      `insert into task (project_id, code, name, status, simple_status_id, rank, planned_start, planned_finish, responsible_person_id)
-       values ($1,
+      `insert into task (project_id, wbs_node_id, code, name, status, simple_status_id, rank, planned_start, planned_finish,
+                         responsible_person_id, duration_days)
+       values ($1, $7,
                coalesce($2, (select (count(*) + 1)::text from task where project_id = $1)),
                $3, 'not_started',
-               (select id from simple_task_status where is_default and archived_at is null and org_id = app_org_id()),
+               case when $7::uuid is null then
+                 (select id from simple_task_status where is_default and archived_at is null and org_id = app_org_id()) end,
                lpad((select count(*) + 1 from task where project_id = $1)::text, 6, '0'),
-               $4, $5, $6)
+               $4, $5, $6, case when $7::uuid is not null then 1 end)
        returning id`,
-      [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null],
+      [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null, wbs],
     );
     return r.rows[0]!.id;
   });

@@ -161,12 +161,40 @@ async function revokeAll(tx: Tx, userId: string) {
     .where(and(eq(userSession.userId, userId), isNull(userSession.revokedAt)));
 }
 
+/**
+ * USR-06: a Pessoa não pode sair enquanto ocupar papel obrigatório (Patrocinador
+ * ou Gerente; PO e SM na fatia 6) em projeto ativo. Indica os projetos.
+ */
+export async function assertNoRequiredRole(tx: Tx, personId: string): Promise<void> {
+  const r = await tx.execute<{ label: string } & Record<string, unknown>>(
+    sql`select p.code || ' — ' || p.name || ' (' ||
+               case when p.sponsor_person_id = ${personId} and p.manager_person_id = ${personId} then 'Patrocinador e Gerente'
+                    when p.sponsor_person_id = ${personId} then 'Patrocinador' else 'Gerente' end || ')' as label
+        from project p
+        where p.archived_at is null and p.status = 'active' and p.type in ('traditional', 'hybrid')
+          and (p.sponsor_person_id = ${personId} or p.manager_person_id = ${personId})
+        order by p.code`,
+  );
+  if (r.rows.length) {
+    throw new RuleError(
+      409,
+      "USR-06",
+      "Esta pessoa ocupa papel obrigatório em projeto ativo. Substitua-a no projeto antes.",
+      r.rows.map((x) => `Substituto no projeto ${x.label}`),
+    );
+  }
+}
+
 export async function deactivate(db: Db, auth: AuthCtx, id: string): Promise<PublicUser> {
   assertCan(auth, "manageUsers");
   return withTx(db, dbCtx(auth), async (tx) => {
     const admins = await lockActiveAdmins(tx);
     const t = await lockTarget(tx, id);
     if (t.role === "admin" && t.active) assertAnotherActiveAdmin(admins, id);
+    if (t.active) {
+      const [u] = await tx.select({ personId: appUser.personId }).from(appUser).where(eq(appUser.id, id));
+      await assertNoRequiredRole(tx, u!.personId);
+    }
     await tx.update(appUser).set({ active: false }).where(eq(appUser.id, id));
     await revokeAll(tx, id); // USR-02
     return getUser(tx, id);

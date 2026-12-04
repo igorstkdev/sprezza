@@ -378,7 +378,134 @@ describe("SIM-04 saúde por prazo (sem EVM)", () => {
 });
 
 describe("SIM-05 promoção para Tradicional", () => {
-  test.todo("SIM-05 após promover, a auditoria anterior continua acessível (fatia 4: depende de EAP e TAP)");
+  /** Simples com dois grupos, uma tarefa sem grupo e uma dependência. */
+  async function simpleWithHistory() {
+    const sc = await scenario();
+    const a = await newTask(sc.mgr, sc.projectId, {
+      name: "Levantar layout", groupName: "Planejamento", plannedStart: "2027-03-01", plannedFinish: "2027-03-03",
+      responsiblePersonId: sc.colabU.personId,
+    });
+    const b = await newTask(sc.mgr, sc.projectId, {
+      name: "Contratar mudança", groupName: "Execução", plannedStart: "2027-03-04", plannedFinish: "2027-03-05",
+      predecessorIds: [a.task.id],
+    });
+    const c = await newTask(sc.mgr, sc.projectId, { name: "Avisar clientes" });
+    // Histórico antes da promoção: uma edição auditada.
+    await s.call(sc.mgr, "PATCH", `/api/projects/${sc.projectId}/tasks/${a.task.id}`, { name: "Levantar layout novo" });
+    return { ...sc, a: a.task.id, b: b.task.id, c: c.task.id };
+  }
+
+  test("SIM-05 após promover, a auditoria anterior continua acessível e os ids se mantêm", async () => {
+    const sc = await simpleWithHistory();
+    const auditBefore = await s.call(sc.pmo, "GET", `/api/audit?entityType=task&entityId=${sc.a}`);
+    expect(auditBefore.statusCode, auditBefore.body).toBe(200);
+    const nBefore = (auditBefore.json() as unknown[]).length;
+    expect(nBefore).toBeGreaterThanOrEqual(2);
+
+    const r = await s.call(sc.mgr, "POST", `/api/projects/${sc.projectId}/promote`, {
+      sponsorPersonId: sc.colabU.personId, managerPersonId: sc.mgrU.personId, startDate: "2027-03-01",
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json()).toMatchObject({ id: sc.projectId, type: "traditional", phase: "initiation" });
+
+    const auditAfter = await s.call(sc.pmo, "GET", `/api/audit?entityType=task&entityId=${sc.a}`);
+    expect((auditAfter.json() as unknown[]).length).toBeGreaterThan(nBefore);
+    const projAudit = await s.ownerQuery<{ n: number }>(
+      sc.orgId,
+      "select count(*)::int as n from audit_log where entity_type = 'project' and entity_id = $1 and occurred_at < (select promoted_from_simple_at from project where id = $1)",
+      [sc.projectId],
+    );
+    expect(projAudit.rows[0]!.n).toBeGreaterThanOrEqual(1);
+    const ptype = await s.ownerQuery<{ action: string }>(
+      sc.orgId,
+      "select action::text from audit_log where entity_type = 'project' and entity_id = $1 and after->>'type' = 'traditional' and before->>'type' = 'simple'",
+      [sc.projectId],
+    );
+    expect(ptype.rows.map((x) => x.action)).toEqual(["method_action"]);
+
+    // Mesmas tarefas, agora no cronograma do Tradicional, com a dependência mantida.
+    const sch = await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/schedule`);
+    expect(sch.statusCode, sch.body).toBe(200);
+    const ids = (sch.json().tasks as { id: string }[]).map((t) => t.id).sort();
+    expect(ids).toEqual([sc.a, sc.b, sc.c].sort());
+    expect(sch.json().dependencies).toEqual([expect.objectContaining({ predecessorId: sc.a, successorId: sc.b, type: "fs", lagDays: 0 })]);
+  });
+
+  test("SIM-05 cada grupo vira Fase + Entrega + Pacote; sem grupo vai para 'Geral'; TAP pré-preenchido", async () => {
+    const sc = await simpleWithHistory();
+    const r = await s.call(sc.pmo, "POST", `/api/projects/${sc.projectId}/promote`, {
+      sponsorPersonId: sc.colabU.personId, managerPersonId: sc.mgrU.personId, startDate: "2027-03-01",
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const wbs = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/wbs`)).json() as {
+      id: string; parentId: string | null; kind: string; name: string;
+    }[];
+    const phases = wbs.filter((n) => n.kind === "phase").map((n) => n.name);
+    expect(phases).toEqual(["Planejamento", "Execução", "Geral"]);
+    for (const name of phases) {
+      const ph = wbs.find((n) => n.kind === "phase" && n.name === name)!;
+      const del = wbs.find((n) => n.parentId === ph.id)!;
+      expect(del).toMatchObject({ kind: "deliverable", name });
+      expect(wbs.find((n) => n.parentId === del.id)).toMatchObject({ kind: "work_package", name });
+    }
+    const tasks = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/schedule`)).json().tasks as {
+      id: string; wbsNodeId: string; durationDays: number;
+    }[];
+    const pkgOf = (id: string) => wbs.find((n) => n.id === tasks.find((t) => t.id === id)!.wbsNodeId)!.name;
+    expect([pkgOf(sc.a), pkgOf(sc.b), pkgOf(sc.c)]).toEqual(["Planejamento", "Execução", "Geral"]);
+    // Duração em dias úteis vinda das datas do Simples (3 e 2 dias); sem datas, 1.
+    expect(tasks.find((t) => t.id === sc.a)!.durationDays).toBe(3);
+    expect(tasks.find((t) => t.id === sc.c)!.durationDays).toBe(1);
+
+    const charter = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/charter`)).json();
+    expect(charter.macroScope).toContain("Planejamento");
+    expect(charter.approvedAt).toBeNull();
+    const members = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/members`)).json() as { role: string; personId: string }[];
+    expect(members.map((m) => `${m.role}:${m.personId}`)).toEqual(
+      expect.arrayContaining([`sponsor:${sc.colabU.personId}`, `project_manager:${sc.mgrU.personId}`]),
+    );
+    // A grade do Simples não vale mais para este projeto.
+    expect((await s.call(sc.mgr, "POST", `/api/projects/${sc.projectId}/tasks`, { name: "x" })).statusCode).toBe(422);
+  });
+
+  test("SIM-05 concluídas e canceladas ficam fora do CPM com as datas do Simples; papéis e alertas do Simples saem", async () => {
+    const sc = await simpleWithHistory();
+    const done = await statusId(sc.mgr, "completed");
+    await s.call(sc.mgr, "PATCH", `/api/projects/${sc.projectId}/tasks/${sc.a}`, { simpleStatusId: done });
+    const r = await s.call(sc.pmo, "POST", `/api/projects/${sc.projectId}/promote`, {
+      sponsorPersonId: sc.colabU.personId, managerPersonId: sc.mgrU.personId, startDate: "2027-03-01",
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const tasks = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/schedule`)).json().tasks as {
+      id: string; plannedStart: string; plannedFinish: string; earlyStart: number | null; isCritical: boolean;
+    }[];
+    const a = tasks.find((t) => t.id === sc.a)!;
+    expect([a.plannedStart, a.plannedFinish]).toEqual(["2027-03-01", "2027-03-03"]);
+    expect(a.earlyStart).toBeNull();
+    // B dependia de A (concluída): agora começa no início do projeto.
+    expect(tasks.find((t) => t.id === sc.b)!.plannedStart).toBe("2027-03-01");
+    const members = (await s.call(sc.mgr, "GET", `/api/projects/${sc.projectId}/members`)).json() as { role: string; personId: string }[];
+    expect(members.filter((m) => m.role === "responsible" || m.role === "member")).toEqual([]);
+    expect(members).toEqual(expect.arrayContaining([expect.objectContaining({ role: "team_member", personId: sc.colabU.personId })]));
+    const open = await s.ownerQuery(sc.orgId, "select 1 from alert where project_id = $1 and rule_code = 'SIM-03' and resolved_at is null", [sc.projectId]);
+    expect(open.rows).toHaveLength(0);
+    const same = await s.call(sc.pmo, "POST", `/api/projects/${sc.projectId}/promote`, {
+      sponsorPersonId: sc.mgrU.personId, managerPersonId: sc.mgrU.personId,
+    });
+    expect(same.statusCode).toBe(422);
+  });
+
+  test("SIM-05 o caminho inverso não existe; só PMO e Responsável promovem", async () => {
+    const sc = await simpleWithHistory();
+    const body = { sponsorPersonId: sc.colabU.personId, managerPersonId: sc.mgrU.personId, startDate: "2027-03-01" };
+    for (const ck of [sc.colab, sc.viewer, sc.outsider]) {
+      expect((await s.call(ck, "POST", `/api/projects/${sc.projectId}/promote`, body)).statusCode).toBe(403);
+    }
+    expect((await s.call(sc.mgr, "POST", `/api/projects/${sc.projectId}/promote`, body)).statusCode).toBe(200);
+    const again = await s.call(sc.pmo, "POST", `/api/projects/${sc.projectId}/promote`, body);
+    expect(again.statusCode).toBe(422);
+    expect(again.json().code).toBe("SIM-05");
+  });
 });
 
 // --------------------------------------------------------------------------
@@ -414,10 +541,12 @@ describe("NUC-01 criação de projeto e permissões nas tarefas do Simples", () 
     expect(dup.json().missing).toEqual(["Código do projeto ainda não usado na organização"]);
   });
 
-  test("NUC-01 nesta fatia só se cria projeto do tipo Simples", async () => {
+  test("NUC-01 Scrum e Híbrido ainda não são criados (fatias 6 e 7)", async () => {
     const { users } = await s.newOrg(["manager"]);
-    const r = await s.call(await s.login(users.manager!), "POST", "/api/projects", { code: "T1", name: "Trad", type: "traditional" });
-    expect(r.statusCode).toBe(422);
+    for (const type of ["scrum", "hybrid"]) {
+      const r = await s.call(await s.login(users.manager!), "POST", "/api/projects", { code: `T-${type}`, name: "X", type });
+      expect(r.statusCode).toBe(422);
+    }
   });
 
   test("USR-05 Membro cria e edita tarefas; Leitor membro e Colaborador de fora não", async () => {

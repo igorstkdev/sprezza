@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **4 — Tradicional I** (ainda não iniciada)
-- Última sessão: 04/12/2026 — fatia 3 (Projeto Simples) concluída
+- Fatia em andamento: **5 — Tradicional II** (ainda não iniciada)
+- Última sessão: 04/12/2026 — fatia 4 (Tradicional I) concluída
 
 ## Fatias
 
@@ -14,7 +14,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 1 | Fundação | Concluída | NUC-01, 02, 03, 04, 05, 08 · COR-01, 02, 03 · USR-01, 02, 03, 04, 05, 07 | 26 testes de regra contra Postgres real + 5 `test.todo` (regras transferidas) + 3 fluxos e2e. Ver pendências da fatia 1 |
 | 2 | Pessoas, rate card, alocação, horas | Concluída | NUC-06, NUC-07 | 20 testes novos (46 no total + 3 `test.todo` de outras fatias) + 2 fluxos e2e. Ver pendências da fatia 2 |
 | 3 | Projeto Simples | Concluída | SIM-01, 02, 03, 04 | 42 testes novos (88 no total + 4 `test.todo`; SIM-05 transferida para a fatia 4) + 2 fluxos e2e (7 no total). Ver pendências da fatia 3 |
-| 4 | Tradicional I (TAP, EAP, CPM) | Não iniciada | — | |
+| 4 | Tradicional I (TAP, EAP, CPM) | Concluída | TRD-01, 07, 08 · SIM-05 · USR-06 (Gerente/Patrocinador) | 124 testes (+ 3 `test.todo`), gabaritos G1/G1.1/G1.2/G2 exatos + e2e `slice4.spec.ts` (10 fluxos no total). Ver pendências da fatia 4 |
 | 5 | Tradicional II (baseline, CR, EVM) | Não iniciada | — | |
 | 6 | Scrum | Não iniciada | — | |
 | 7 | Híbrido | Não iniciada | — | |
@@ -96,6 +96,63 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
   - código de projeto duplicado responde com `missing[]`;
   - o SIM-02 só empurra quando há sobreposição (começar no sábado depois de uma tarefa de sexta não move).
 
+## Fatia 4 — o que foi feito
+
+- **Banco:** migração `0008` (Drizzle) cria `charter`, `wbs_node`, `cpm_result` e os enums `wbs_kind` e `wbs_execution_mode`, mais a FK `task.wbs_node_id`. A `0009` aplica `apply_business_table` em `charter` e `wbs_node`. `cpm_result` tem RLS e grants, sem auditoria (é resultado de cálculo). Dois triggers protegem a estrutura:
+  - `wbs_node_parent`: Entrega fica sob Fase e Pacote sob Entrega, no mesmo projeto;
+  - `task_wbs`: no Tradicional a tarefa fica num pacote do projeto; no Simples, `wbs_node_id` é nulo.
+- **CPM puro** em `apps/api/src/lib/cpm.ts`:
+  - passagem de ida e de volta com TI/II/TT/IT e defasagem; folga total; Kahn com desempate estável;
+  - o ciclo é devolvido com as tarefas envolvidas (TRD-08).
+- **Datas:** `lib/workdays.ts` ganhou `workdaySeries` e `cpmDates` (índice de dia útil → data; marco no dia do término da antecessora).
+- **Gabaritos:** `TRD.lib.test.ts` confere G1, G1.1, G1.2 e G2 exatos, mais lag negativo e IT.
+- **Serviços:**
+  - `traditional-service`: acesso, TAP (rascunho, aprovação só do patrocinador, somente leitura depois) e `advancePhase` (G1 com TRD-01; do Planejamento recusa com TRD-04 até a fatia 5).
+  - `schedule-service`: EAP com códigos gerados pela posição e somas do pacote; tarefas, dependências e `recomputeCpm` em toda escrita, que grava `cpm_result` e as datas planejadas.
+  - `promotion-service`: SIM-05.
+  - `project-service.createProject` aceita Tradicional: patrocinador, gerente e início obrigatórios; nasce na Iniciação com TAP vazio.
+  - USR-06 (`assertNoRequiredRole`) em `deactivate` e `archivePerson`: 409 com a lista de projetos.
+- **Rotas** em `routes/traditional.ts`: `/charter`, `/charter/approve`, `/phase/advance`, `/wbs`, `/schedule/tasks`, `/schedule/dependencies`, `/promote`.
+- **Seed:** projeto Tradicional nasce na Iniciação com início, patrocinador e gerente tirados dos membros. ALF-001 tem patrocinador = leitor. `createTask` põe tarefas do Tradicional num ramo "Geral" da EAP.
+- **Testes:** `TRD.rules.test.ts` (24), SIM-05 (4) em `SIM.rules.test.ts`, USR-06 em `USR.rules.test.ts`.
+- **Troca de patrocinador ou gerente** (decisão do Igor): `POST /api/projects/:id/required-roles`, só o PMO, motivo com no mínimo 15 caracteres, auditada como `method_action` com o motivo. Arquiva o papel antigo em `project_member` e reavalia a NUC-06. A correção de registro recusa `sponsor_person_id` e `manager_person_id` do Tradicional (COR-02), e a tela de Membros não inclui nem arquiva esses papéis. Corrigir `start_date` de um Tradicional recalcula o CPM.
+- **Web:**
+  - `pages/TraditionalProject.tsx`: stepper de fases e abas TAP, EAP, Cronograma, Gantt, Membros e Horas. Os componentes ficam em `components/trad/` (`CharterTab`, `WbsTab`, `ScheduleTab`, `TradGantt`, `RequiredRolesDialog`).
+  - "Novo projeto" ganhou o tipo Tradicional. O projeto Simples ganhou "Promover para Tradicional" (`PromoteDialog`).
+  - `MembersPanel` e `ProjectHours` foram para `components/ProjectPanels.tsx`.
+  - Capturas nos dois temas em `docs/design/capturas-fatia4/`.
+- **e2e** (`e2e/slice4.spec.ts`): Gestor cria → avançar recusado (TRD-01) → patrocinadora aprova → avança → cronograma do G1 com 16 dias úteis e caminho crítico → Gantt → ciclo recusado na tela (TRD-08). O `slice2.spec.ts` abre as abas Horas/Membros, porque o E2E-A é Tradicional.
+- **Revisão do spec-reviewer (04/12/2026):** TRD-01, 07 e 08 e os gabaritos estão OK; não houve achado de gravidade alta. Corrigido, com teste:
+  - atalhos para trocar papéis (correção de registro e Membros);
+  - início corrigido sem recalcular o CPM;
+  - `PATCH /persons {active:false}` contornava a USR-06;
+  - `GET /charter` gravava;
+  - promoção sem reavaliar a NUC-06 e fechando períodos abertos;
+  - testes do G1/G2 frouxos.
+
+Escolhas de implementação da fatia 4 (sem regra nova, para revisão):
+- `charter` tem `id` próprio e `project_id` único (o modelo usa `project_id` como chave), porque o trigger de auditoria usa `id` como entidade. A coluna `key_stakeholders` não existe no modelo §13, mas "partes interessadas principais" é campo obrigatório do TAP (§4.2).
+- TAP completo = os 10 campos do TAP preenchidos (marcos ≥ 1), mais patrocinador e gerente do projeto. Aprovar um TAP já aprovado é recusado.
+- O patrocinador aprova seja qual for o perfil global, inclusive Leitor: aprovar é ação do papel no projeto. A aprovação é auditada como `method_action`; a mudança de fase, como `state_change`.
+- EAP estrita (Fase → Entrega → Pacote). O código é gerado pela posição e recalculado ao reordenar. Reordenar só entre irmãos. Só nó vazio é arquivado.
+- Tarefa tem duração ≥ 1 dia útil; marco tem 0. Lag negativo é aceito, mas nada começa antes do dia 0. O projeto começa no primeiro dia útil em ou após a data de início. Término previsto = maior término planejado.
+- Uma dependência por par de tarefas (409 na repetida). TRD-08 recusa com o caminho do ciclo e nada é gravado.
+- Tentar digitar datas no Tradicional é ignorado (o schema não aceita os campos).
+- Tarefas concluídas e canceladas ficam fora do CPM em qualquer recálculo, não só na promoção, e as dependências que as citam não empurram ninguém. Na fatia 5, com datas reais, isso deve ser revisto.
+- Avançar fase exige projeto `active`. TAP, EAP e cronograma de projeto encerrado ou cancelado continuam editáveis, como no Simples (a spec não trata disso). Um Simples encerrado pode ser promovido.
+- Limites técnicos: duração até 3650 dias úteis e defasagem entre −3650 e +3650. Um Gerente com perfil Leitor não edita.
+- Os schemas Zod validam o corpo antes da checagem de permissão nas rotas do Tradicional. Quem não tem permissão e manda corpo inválido recebe 422 em vez de 403.
+- Custo e horas planejados (tarefa, pacote, orçamento do TAP) ficam visíveis a quem vê o projeto. A decisão de 03/12 ("só PMO vê custo") foi lida como valendo para valor/hora e custo de horas apontadas. Confirmar com o Igor.
+- Promoção:
+  - PMO e Responsável promovem;
+  - duração = dias úteis entre início e término do Simples (sem as duas datas, 1);
+  - Responsável e Membro viram Membro da equipe;
+  - TAP pré-preenchido com objetivo, escopo macro ("Entregas: …") e orçamento;
+  - alertas SIM-03 resolvidos e saúde de prazo simples volta a `n_a`;
+  - a mudança de tipo é auditada como `method_action`;
+  - as datas passam a vir do CPM a partir do início do projeto.
+- USR-06 responde 409 (como USR-01) e vale para projeto `active` Tradicional/Híbrido em que a pessoa é `sponsor_person_id` ou `manager_person_id`.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -130,6 +187,19 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 04/12/2026 | SIM-04: canceladas fora da conta; projeto sem tarefas = n_a; saúde geral = pior das dimensões aplicáveis |
 | 04/12/2026 | Dependência do Simples: várias antecessoras, só fim-início sem defasagem; vale a que termina por último; ciclo recusado |
 | 04/12/2026 | Aprovadas com o plano: vencida = término < hoje (fuso da org) e categoria fora de concluída/cancelada; SIM-01 recusa com 422 "Término em ou após o início"; código do projeto digitado e único por org; Gestor que cria vira Responsável, PMO indica; início em fim de semana não é corrigido |
+
+| 04/12/2026 | TAP: só o usuário da Pessoa patrocinadora aprova; Gerente e PMO editam o rascunho; aprovado, o TAP fica somente leitura |
+| 04/12/2026 | G1: ação explícita "Avançar para Planejamento" (Gerente do projeto e PMO), recusada com TRD-01 listando o que falta |
+| 04/12/2026 | Na Iniciação só o TAP é editável; EAP, tarefas e dependências recusam com TRD-01 até o G1 |
+| 04/12/2026 | Datas do Tradicional só pelo CPM: usuário digita duração (dias úteis) e dependências; início/término planejados = cedo do CPM, ancorados no início do projeto |
+| 04/12/2026 | SIM-05: cada grupo vira Fase + Entrega + Pacote de mesmo nome (sem grupo → "Geral"); mesmos IDs; dependências mantidas; projeto entra na Iniciação com TAP pré-preenchido |
+| 04/12/2026 | Tradicional: EAP, dicionário, tarefas e dependências editados por PMO e Gerente do projeto; demais consultam |
+| 04/12/2026 | Horas e custo planejados digitados na tarefa; o pacote mostra a soma calculada no servidor |
+| 04/12/2026 | Marco exibido no dia do término da antecessora (Go-live do G2 = 04/05/2027); sem antecessora, no início do projeto |
+| 04/12/2026 | Trocar patrocinador ou gerente do Tradicional: só o PMO, por ação própria auditada e com motivo; correção de registro e tela de Membros não mexem nesses papéis |
+| 04/12/2026 | Trocar o patrocinador depois do TAP aprovado não exige nova aprovação |
+| 04/12/2026 | Patrocinador e gerente precisam ser pessoas diferentes (criar, promover e trocar) |
+| 04/12/2026 | Promoção: tarefas concluídas e canceladas ficam fora do CPM e guardam as datas do Simples; só as abertas são reagendadas |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -181,8 +251,7 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 | NUC-07 | 2 | Depende do apontamento de horas (`time_entry`) e do rate card por vigência |
 | COR-04 | 5 | Depende de baseline (`baseline_item`); a correção já grava `audit_log.action = 'correction'` |
 | COR-05 | 9 | Depende do Índice de Aderência (`adherence_score`); mesma fonte da correção |
-| USR-06 | 6 (PO/SM) e 4 (Gerente/Patrocinador) | Depende dos papéis obrigatórios de projeto e de projeto ativo por tipo |
-| SIM-05 | 4 | Promoção para Tradicional depende de EAP e TAP; `test.todo` em `SIM.rules.test.ts` |
+| USR-06 | 6 (PO/SM) | Parte Gerente/Patrocinador feita na fatia 4; PO e SM dependem do Scrum (`test.todo` em `USR.rules.test.ts`) |
 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
@@ -208,3 +277,10 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 4:
+  - O diálogo "Trocar patrocinador ou gerente" não foi conferido por captura nem coberto por e2e. A API está testada.
+  - O banco de desenvolvimento ficou com dados de teste do ui-builder (TRD-51790 e o ALF-002 promovido). Rode `pnpm db:seed` num banco recriado para voltar ao seed padrão.
+  - Faltam testes diretos no banco (papel `sprezza_app`) de RLS e da falta de DELETE em `charter`, `wbs_node` e `cpm_result`. Os triggers `wbs_node_parent` e `task_wbs` também não são exercitados diretamente, porque o serviço barra antes.
+  - Calendário e feriados não têm tela nem rota (só seed e banco). O plano previa recalcular o CPM dos Tradicionais ativos quando o calendário mudasse; isso fica para quando existir a rota de calendário.
+  - Gates G2 em diante, baseline, CR e EVM ficam para a fatia 5. Por ora, avançar a partir do Planejamento é recusado com TRD-04.
+  - Correção de registro (COR) para `charter` e `wbs_node` ainda não está em `CORRECTABLE`.

@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { ABSENCE_REASONS, GLOBAL_ROLES, PROJECT_ROLES, PROJECT_TYPES, TASK_STATUSES, THEMES, DENSITIES } from "./enums.js";
+import {
+  ABSENCE_REASONS,
+  DENSITIES,
+  DEPENDENCY_TYPES,
+  GLOBAL_ROLES,
+  PROJECT_ROLES,
+  PROJECT_TYPES,
+  TASK_KINDS,
+  TASK_STATUSES,
+  THEMES,
+  WBS_KINDS,
+} from "./enums.js";
 import { PASSWORD_MIN_LENGTH, CORRECTION_REASON_MIN } from "./rules.js";
 
 export const loginSchema = z.object({
@@ -142,12 +153,15 @@ export interface PublicUser {
 
 // ---------- fatia 3: projeto Simples ----------
 
-/** Criação de projeto. Nesta fatia o serviço aceita só o tipo Simples. */
+/** Criação de projeto: Simples (fatia 3) e Tradicional (fatia 4). */
 export const projectInputSchema = z.object({
   code: z.string().trim().min(1).max(30),
   name: z.string().trim().min(1),
   type: z.enum(PROJECT_TYPES),
   responsiblePersonId: z.string().uuid().nullish(),
+  /** Tradicional: patrocinador e gerente obrigatórios. */
+  sponsorPersonId: z.string().uuid().nullish(),
+  managerPersonId: z.string().uuid().nullish(),
   department: z.string().trim().nullish(),
   description: z.string().trim().nullish(),
   startDate: isoDate.nullish(),
@@ -229,3 +243,103 @@ export const importSchema = z.object({
   }),
 });
 export type ImportInput = z.infer<typeof importSchema>;
+
+// ---------- fatia 4: Tradicional (TAP, EAP, cronograma) ----------
+
+const text = z.string().trim().nullish();
+
+/** Marco principal do TAP (§4.2). */
+export const charterMilestoneSchema = z.object({
+  name: z.string().trim().min(1),
+  date: isoDate,
+});
+
+/**
+ * Rascunho do TAP (§4.2). Tudo opcional: a completude é checada só ao
+ * aprovar e no gate G1 (TRD-01), que listam o que falta.
+ */
+export const charterInputSchema = z.object({
+  objective: text,
+  justification: text,
+  macroScope: text,
+  outOfScope: text,
+  assumptions: text,
+  constraints: text,
+  keyMilestones: z.array(charterMilestoneSchema).optional(),
+  estimatedBudget: z.number().nonnegative().nullish(),
+  keyStakeholders: text,
+  successCriteria: text,
+});
+export type CharterInput = z.infer<typeof charterInputSchema>;
+
+/** Nó da EAP: Fase (raiz) → Entrega → Pacote de trabalho. */
+export const wbsNodeInputSchema = z.object({
+  kind: z.enum(WBS_KINDS),
+  parentId: z.string().uuid().nullish(),
+  name: z.string().trim().min(1),
+  responsiblePersonId: z.string().uuid().nullish(),
+  acceptanceCriteria: text,
+  dictionary: text,
+  /** Posição entre os irmãos: logo depois deste nó (null = primeiro). Omitido = no fim. */
+  afterNodeId: z.string().uuid().nullish(),
+});
+export type WbsNodeInput = z.infer<typeof wbsNodeInputSchema>;
+export const wbsNodeUpdateSchema = wbsNodeInputSchema.pick({
+  name: true,
+  responsiblePersonId: true,
+  acceptanceCriteria: true,
+  dictionary: true,
+}).partial();
+export type WbsNodeUpdate = z.infer<typeof wbsNodeUpdateSchema>;
+export const wbsMoveSchema = z.object({ afterNodeId: z.string().uuid().nullable() });
+
+/**
+ * Tarefa do Tradicional. Datas não são digitadas: vêm do CPM (decisão do
+ * Igor, 04/12/2026). Duração em dias úteis inteiros; marco = 0.
+ */
+export const traditionalTaskInputSchema = z.object({
+  wbsNodeId: z.string().uuid(),
+  name: z.string().trim().min(1),
+  kind: z.enum(TASK_KINDS).default("task"),
+  durationDays: z.number().int().min(0).max(3650),
+  responsiblePersonId: z.string().uuid().nullish(),
+  plannedHours: z.number().nonnegative().nullish(),
+  plannedCost: z.number().nonnegative().nullish(),
+  notes: z.string().nullish(),
+  afterTaskId: z.string().uuid().nullish(),
+});
+export type TraditionalTaskInput = z.infer<typeof traditionalTaskInputSchema>;
+export const traditionalTaskUpdateSchema = traditionalTaskInputSchema
+  .omit({ afterTaskId: true, kind: true })
+  .partial();
+export type TraditionalTaskUpdate = z.infer<typeof traditionalTaskUpdateSchema>;
+
+/** Dependência TI/II/TT/IT com defasagem em dias úteis (§4.3). */
+export const dependencyInputSchema = z.object({
+  predecessorId: z.string().uuid(),
+  successorId: z.string().uuid(),
+  type: z.enum(DEPENDENCY_TYPES),
+  lagDays: z.number().int().min(-3650).max(3650).default(0),
+});
+export type DependencyInput = z.infer<typeof dependencyInputSchema>;
+export const dependencyUpdateSchema = dependencyInputSchema.pick({ type: true, lagDays: true }).partial();
+
+/** Promoção Simples → Tradicional (SIM-05). */
+export const promoteSchema = z.object({
+  sponsorPersonId: z.string().uuid(),
+  managerPersonId: z.string().uuid(),
+  /** Obrigatória se o projeto ainda não tem data de início. */
+  startDate: isoDate.nullish(),
+});
+export type PromoteInput = z.infer<typeof promoteSchema>;
+
+/**
+ * Troca de patrocinador ou gerente do Tradicional (decisão do Igor, 04/12/2026):
+ * só o PMO, como ação própria auditada, com motivo.
+ */
+export const requiredRolesSchema = z.object({
+  sponsorPersonId: z.string().uuid().optional(),
+  managerPersonId: z.string().uuid().optional(),
+  reason: z.string().default(""),
+});
+export type RequiredRolesInput = z.infer<typeof requiredRolesSchema>;
