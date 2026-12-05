@@ -3,7 +3,7 @@ import { Plus, X } from "lucide-react";
 import { PROJECT_PHASE_LABELS, type RuleErrorBody } from "@sprezza/shared";
 import { api } from "../../lib/api";
 import { asRuleError, fmtBRL, fmtDate } from "../../lib/format";
-import { useCanEditPlan, useCharter, useRefreshTrad, type Charter, type Milestone } from "../../lib/traditional";
+import { useCharter, useRefreshTrad, type Charter, type Milestone } from "../../lib/traditional";
 import { t } from "../../i18n/pt-BR";
 import { Button } from "../Button";
 import { BlockedPanel } from "../BlockedPanel";
@@ -33,11 +33,9 @@ function CharterForm({ projectId, charter }: { projectId: string; charter: Chart
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const canPlan = useCanEditPlan(projectId);
   const approved = charter.approvedAt != null;
   const editable = charter.canEdit && !approved;
   const phase = charter.phase ?? "initiation";
-  const next = phase === "initiation" ? "planning" : phase === "planning" ? "execution" : null;
 
   async function run(fn: () => Promise<unknown>, done: string) {
     setBusy(true);
@@ -168,15 +166,6 @@ function CharterForm({ projectId, charter }: { projectId: string; charter: Chart
         {charter.canApprove && (
           <Button variant="primary" disabled={busy} onClick={() => void run(() => api("POST", `/api/projects/${projectId}/charter/approve`), t.trad.charter.approved)}>
             {t.trad.charter.approve}
-          </Button>
-        )}
-        {next && canPlan && (
-          <Button
-            variant={approved ? "primary" : "secondary"}
-            disabled={busy}
-            onClick={() => void run(() => api("POST", `/api/projects/${projectId}/phase/advance`), t.trad.charter.advanced)}
-          >
-            {t.trad.charter.advanceTo(PROJECT_PHASE_LABELS[next])}
           </Button>
         )}
       </div>

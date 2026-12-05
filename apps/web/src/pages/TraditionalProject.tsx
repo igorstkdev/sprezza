@@ -1,27 +1,64 @@
 import { useState } from "react";
-import { PROJECT_PHASE_LABELS, type ProjectPhase } from "@sprezza/shared";
+import { PROJECT_PHASE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sprezza/shared";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { Stepper } from "../components/Stepper";
 import { CharterTab } from "../components/trad/CharterTab";
 import { WbsTab } from "../components/trad/WbsTab";
 import { ScheduleTab } from "../components/trad/ScheduleTab";
 import { TradGantt } from "../components/trad/TradGantt";
+import { RisksTab } from "../components/trad/RisksTab";
+import { RaciTab } from "../components/trad/RaciTab";
+import { BaselineTab } from "../components/trad/BaselineTab";
+import { EvmTab } from "../components/trad/EvmTab";
+import { ExpensesPanel } from "../components/trad/ExpensesPanel";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { Button } from "../components/Button";
+import { useToast } from "../components/Toast";
 import { RequiredRolesDialog } from "../components/trad/RequiredRolesDialog";
+import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { useSchedule, useTradProject, useWbs } from "../lib/traditional";
+import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } from "../lib/traditional";
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "charter" | "wbs" | "schedule" | "gantt" | "members" | "hours";
-const TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "members", "hours"];
+type Tab = "charter" | "wbs" | "schedule" | "gantt" | "risks" | "raci" | "baseline" | "evm" | "members" | "hours";
+const TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "risks", "raci", "baseline", "evm", "members", "hours"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
+const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing" };
 
-/** Projeto Tradicional: fases no topo e abas TAP · EAP · Cronograma · Gantt · Membros · Horas. Só exibe e chama a API. */
+/** Botão de avançar fase (gates G1, G2 e G3). O servidor decide e a recusa aparece no BlockedPanel. */
+function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase: ProjectPhase; onError: (e: RuleErrorBody | null) => void }) {
+  const canPlan = useCanEditPlan(projectId);
+  const refresh = useRefreshTrad(projectId);
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const next = NEXT_PHASE[phase];
+  if (!next || !canPlan) return null;
+  async function advance() {
+    setBusy(true);
+    try {
+      await api("POST", `/api/projects/${projectId}/phase/advance`);
+      onError(null);
+      toast(t.trad.charter.advanced);
+    } catch (e) {
+      onError(asRuleError(e));
+    } finally {
+      setBusy(false);
+    }
+    refresh();
+  }
+  return (
+    <Button variant="primary" disabled={busy} onClick={() => void advance()}>
+      {t.trad.charter.advanceTo(PROJECT_PHASE_LABELS[next])}
+    </Button>
+  );
+}
+
+/** Projeto Tradicional: fases no topo e abas TAP · EAP · Cronograma · Gantt · Riscos · RACI · Baseline e CR · EVM · Membros · Horas. Só exibe e chama a API. */
 export function TraditionalProject({ projectId }: { projectId: string }) {
   const [tab, setTab] = useState<Tab>("charter");
   const [roles, setRoles] = useState(false);
+  const [advanceError, setAdvanceError] = useState<RuleErrorBody | null>(null);
   const { session } = useSession();
   const isPmo = session?.user.globalRole === "pmo";
   const project = useTradProject(projectId);
@@ -61,12 +98,12 @@ export function TraditionalProject({ projectId }: { projectId: string }) {
             {p.promotedFromSimpleAt && (
               <div className="flex flex-col justify-end text-text-muted">{t.trad.promotedAt(fmtDate(p.promotedFromSimpleAt))}</div>
             )}
-            {isPmo && (
-              <div className="ml-auto flex items-end">
-                <Button onClick={() => setRoles(true)}>{t.requiredRoles.action}</Button>
-              </div>
-            )}
+            <div className="ml-auto flex items-end gap-2.5">
+              {isPmo && <Button onClick={() => setRoles(true)}>{t.requiredRoles.action}</Button>}
+              <AdvancePhase projectId={projectId} phase={phase} onError={setAdvanceError} />
+            </div>
           </dl>
+          {advanceError && <BlockedPanel error={advanceError} />}
         </div>
       )}
       <div role="tablist" aria-label={t.trad.tabsLabel} className="flex gap-1 border-b border-border">
@@ -96,15 +133,24 @@ export function TraditionalProject({ projectId }: { projectId: string }) {
       <div role="tabpanel" id={`tpanel-${tab}`} aria-labelledby={`ttab-${tab}`} className="flex flex-col gap-6">
         {tab === "charter" && <CharterTab projectId={projectId} />}
         {tab === "wbs" && <WbsTab projectId={projectId} phase={phase} />}
-        {tab === "schedule" && <ScheduleTab projectId={projectId} />}
+        {tab === "schedule" && <ScheduleTab projectId={projectId} phase={phase} onOpenBaseline={() => setTab("baseline")} />}
         {tab === "gantt" && (
           <>
             {schedule.error && <BlockedPanel error={asRuleError(schedule.error)} />}
             {schedule.data && <TradGantt schedule={schedule.data} nodes={wbs.data ?? []} />}
           </>
         )}
+        {tab === "risks" && <RisksTab projectId={projectId} />}
+        {tab === "raci" && <RaciTab projectId={projectId} />}
+        {tab === "baseline" && <BaselineTab projectId={projectId} phase={phase} />}
+        {tab === "evm" && <EvmTab projectId={projectId} />}
         {tab === "members" && <MembersPanel projectId={projectId} />}
-        {tab === "hours" && <ProjectHours projectId={projectId} />}
+        {tab === "hours" && (
+          <>
+            <ProjectHours projectId={projectId} />
+            <ExpensesPanel projectId={projectId} />
+          </>
+        )}
       </div>
     </>
   );

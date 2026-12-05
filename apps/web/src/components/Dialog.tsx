@@ -32,7 +32,7 @@ export function Dialog({
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       style={{ width }}
-      className="m-auto max-w-[calc(100vw-32px)] p-6 bg-surface text-text border border-border rounded-lg shadow-float backdrop:bg-[rgba(14,23,38,0.32)] open:flex flex-col gap-4"
+      className="m-auto max-w-[calc(100vw-32px)] max-h-[calc(100vh-32px)] overflow-y-auto p-6 bg-surface text-text border border-border rounded-lg shadow-float backdrop:bg-[rgba(14,23,38,0.32)] open:flex flex-col gap-4"
     >
       <h2 id={titleId} className="m-0 text-subtitle">
         {title}

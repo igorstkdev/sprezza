@@ -204,17 +204,20 @@ export function createTask(
       }
     }
     const r = await c.query<{ id: string }>(
+      // Fatia 5a (TRD-18): no Tradicional só tarefa em andamento recebe horas, e
+      // esta tarefa é o alvo de apontamento dos testes e do seed: nasce em andamento.
       `insert into task (project_id, wbs_node_id, code, name, status, simple_status_id, rank, planned_start, planned_finish,
-                         responsible_person_id, duration_days)
+                         responsible_person_id, duration_days, actual_start)
        values ($1, $7,
                coalesce($2, (select (count(*) + 1)::text from task where project_id = $1)),
-               $3, 'not_started',
+               $3, case when $8 = 'traditional' then 'in_progress' else 'not_started' end::task_status,
                case when $7::uuid is null then
                  (select id from simple_task_status where is_default and archived_at is null and org_id = app_org_id()) end,
                lpad((select count(*) + 1 from task where project_id = $1)::text, 6, '0'),
-               $4, $5, $6, case when $7::uuid is not null then 1 end)
+               $4, $5, $6, case when $7::uuid is not null then 1 end,
+               case when $8 = 'traditional' then current_date end)
        returning id`,
-      [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null, wbs],
+      [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null, wbs, type],
     );
     return r.rows[0]!.id;
   });

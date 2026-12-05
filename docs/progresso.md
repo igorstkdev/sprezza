@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **5 — Tradicional II** (ainda não iniciada)
-- Última sessão: 04/12/2026 — fatia 4 (Tradicional I) concluída
+- Fatia em andamento: **5b — Tradicional II** (aceite, G3, issues, lições, termo, G4: TRD-10, 13, 14, 15), ainda não iniciada
+- Última sessão: 05/12/2026 — fatia 5a (baseline, CR, avanço, EVM) concluída
 
 ## Fatias
 
@@ -15,7 +15,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 2 | Pessoas, rate card, alocação, horas | Concluída | NUC-06, NUC-07 | 20 testes novos (46 no total + 3 `test.todo` de outras fatias) + 2 fluxos e2e. Ver pendências da fatia 2 |
 | 3 | Projeto Simples | Concluída | SIM-01, 02, 03, 04 | 42 testes novos (88 no total + 4 `test.todo`; SIM-05 transferida para a fatia 4) + 2 fluxos e2e (7 no total). Ver pendências da fatia 3 |
 | 4 | Tradicional I (TAP, EAP, CPM) | Concluída | TRD-01, 07, 08 · SIM-05 · USR-06 (Gerente/Patrocinador) | 124 testes (+ 3 `test.todo`), gabaritos G1/G1.1/G1.2/G2 exatos + e2e `slice4.spec.ts` (10 fluxos no total). Ver pendências da fatia 4 |
-| 5 | Tradicional II (baseline, CR, EVM) | Não iniciada | — | |
+| 5a | Tradicional II (baseline, CR, avanço, EVM) | Concluída | TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18 · COR-04 | 158 testes (+ 2 `test.todo`), G3 exato + e2e `slice5.spec.ts` (16 fluxos no total). Ver pendências da fatia 5a |
+| 5b | Tradicional II (aceite, G3, G4, encerramento) | Não iniciada | TRD-10, 13, 14, 15 | |
 | 6 | Scrum | Não iniciada | — | |
 | 7 | Híbrido | Não iniciada | — | |
 | 8 | Ferramentas de gestão | Não iniciada | — | |
@@ -153,6 +154,26 @@ Escolhas de implementação da fatia 4 (sem regra nova, para revisão):
   - as datas passam a vir do CPM a partir do início do projeto.
 - USR-06 responde 409 (como USR-01) e vale para projeto `active` Tradicional/Híbrido em que a pessoa é `sponsor_person_id` ou `manager_person_id`.
 
+## Fatia 5a — o que foi feito
+
+- **Banco:** `0010` (Drizzle) cria `baseline`, `baseline_item`, `baseline_pv`, `change_request`, `evm_snapshot` (+ `late`), `expense`, `risk` (score gerado), `risk_review`, `raci_assignment` e os enums `cr_status`, `risk_strategy`, `risk_status`, `raci_letter`, `expense_category`; colunas `project.execution_started_on`, `task.last_progress_on`, `cpm_result.forecast_start/finish`. A `0011` aplica `apply_business_table`; `baseline*` e `evm_snapshot` só têm SELECT/INSERT e trigger `reject_mutation` (recusa UPDATE/DELETE até para o dono); índice único de um "A" por entrega e trigger `raci_deliverable`; FK `task.rework_of_task_id`.
+- **Puro:** `lib/evm.ts` (PV linear por dia útil, curva S semanal, EV ponderado, índices; G3 exato com a armadilha da média) e `lib/forecast.ts` (CPM de previsão com datas reais e avanço).
+- **Serviços:** `baseline-service` (G2: TRD-02/03, versão vN com itens e curva S), `change-request-service` (operações, impacto simulado em savepoint, TRD-06 com impacto recalculado na aprovação, aplica e gera vN+1), `progress-service` (TRD-04/09/11, status derivado), `evm-service` (EVM corrente, snapshot semanal TRD-16, alerta TRD-17), `risk-service` (TRD-12, revisão), `raci-service`, `expense-service`, `policy-service`. `schedule-service.planner` recusa com TRD-05 quando há baseline; funções internas (`insertTask`, `patchTask`, `insertDependency`, `insertWbsNode`, `patchWbsNode`) usadas pela CR. `advancePhase` faz o G2 (grava `execution_started_on`) e, da Execução, recusa com TRD-14 até a 5b. TRD-18 em `time-entry-service`; apontar horas atualiza `last_progress_on` e resolve o TRD-17. Correção de registro aceita `task` (nome, responsável, notas, datas reais; planejados recusados com TRD-05; datas reais revalidadas pela TRD-09) e recusa `start_date` de Tradicional com baseline. A varredura chama `sweepTraditional` (previsão, snapshots, tarefa parada) e aceita `orgIds` nos testes.
+- **Rotas** em `routes/traditional-execution.ts`: `/baseline`, `/baseline/approve`, `/schedule/tasks/:taskId/progress`, `/change-requests` (+ `/submit`, `/approve`, `/reject`), `/evm`, `/evm/snapshots`, `/expenses`, `/risks`, `/risks/review`, `/raci`.
+- **Testes:** `TRD.execution.rules.test.ts` (29: TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18, COR-04, USR-05 das rotas novas) e G3 em `TRD.lib.test.ts`. Total 158 + 2 `test.todo`. O seed grava a tarefa de apontamento do Tradicional em andamento (TRD-18).
+- **Web:** abas Riscos, RACI, Baseline e CR (versões, comparação, editor de operações da CR, decisão com nota) e EVM (cartões e curva S em Recharts, adicionado ao web); Cronograma com colunas de execução, diálogo de avanço, aviso TRD-05 e selo "corrigido" (abre a auditoria do item); Despesas na aba Horas; botão de avançar fase no cabeçalho do projeto. Capturas nos dois temas em `docs/design/capturas-fatia5/` (o e2e grava com `CAPTURAS=1`).
+- **e2e** `e2e/slice5.spec.ts` (5 testes): G1 → pendências TRD-02/03 e TRD-04 → RACI, TRD-12 e revisão de riscos → patrocinador aprova a baseline → Execução (TRD-14, TRD-09, avanço, despesa, EVM) → CR com impacto, aprovação do patrocinador e baseline v2.
+- **Revisão do spec-reviewer (05/12/2026):** todas as regras OK, sem achado alto. Corrigido: TRD-06 usava o impacto congelado na submissão (agora recalcula na aprovação, com teste); avanço igual ao atual "resolvia" o TRD-17; abrir uma CR podia regravar datas planejadas pelo calendário atual (o "antes" agora roda no savepoint); correção de datas reais sem recalcular a previsão nem checar data futura; revisão de riscos com `clock_timestamp()`.
+
+Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
+- G2 em dois passos: o patrocinador aprova a baseline (recusa a outros com 403 TRD-04) e o Gerente/PMO avança. Pacote completo = responsável, ao menos uma tarefa, custo e horas > 0 e critério de aceite. Risco crítico sem dono/plano também bloqueia o G2.
+- CR só depois da baseline; membros (não Leitor) e PMO criam e submetem; o patrocinador também aprova abaixo do limite; o Gerente rejeita qualquer CR (a TRD-06 trata da aprovação); aprovar e rejeitar exigem nota. Rejeitar não gera baseline. Cancelar tarefa por CR tira a tarefa da baseline nova (o AC dela continua).
+- Com baseline, as concluídas voltam ao CPM do plano (revê a nota da fatia 4); a previsão fixa concluídas nas datas reais.
+- Avanço: término real exige 100%; datas reais não futuras; lançar o mesmo avanço é recusado (não conta como atualização).
+- Snapshot grava reais em `numeric(14,2)`; semanas atrasadas usam o estado do dia da gravação (decisão do Igor), marcadas `late`.
+- RACI e riscos editáveis em qualquer fase; o RACI não entra na baseline.
+- TRD-18 só no Tradicional; editar horas/data de apontamento de tarefa já concluída continua permitido.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -200,6 +221,19 @@ Escolhas de implementação da fatia 4 (sem regra nova, para revisão):
 | 04/12/2026 | Trocar o patrocinador depois do TAP aprovado não exige nova aprovação |
 | 04/12/2026 | Patrocinador e gerente precisam ser pessoas diferentes (criar, promover e trocar) |
 | 04/12/2026 | Promoção: tarefas concluídas e canceladas ficam fora do CPM e guardam as datas do Simples; só as abertas são reagendadas |
+
+| 05/12/2026 | Fatia 5 dividida: 5a = G2, baseline, CR, avanço, EVM, snapshots, despesas, riscos e RACI mínimos (TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18, COR-04); 5b = aceite, G3, issues, lições, termo, G4 (TRD-10, 13, 14, 15) |
+| 05/12/2026 | Riscos revisados (TRD-03): ação explícita "Revisar riscos" do Gerente, auditada; mudança em risco depois dela exige nova revisão; risco aberto com score ≥ política precisa de dono e plano (TRD-12) |
+| 05/12/2026 | CR (TRD-06): abaixo do limite o Gerente aprova; acima só o patrocinador; vale o valor absoluto do impacto em custo; sem limite na política, toda CR vai ao patrocinador |
+| 05/12/2026 | Aceite de entrega (5b): quem tem o "A" no RACI, com todas as tarefas concluídas ou canceladas |
+| 05/12/2026 | CR = lista de operações; impacto em prazo pelo CPM simulado e em custo calculado; aprovada, aplica e gera baseline vN+1 |
+| 05/12/2026 | Avanço lançado por Gerente, PMO e responsável da tarefa; status derivado (início real → em andamento; término real + 100% → concluída) |
+| 05/12/2026 | Retrabalho (TRD-11) entra por CR, com `rework_of_task_id` |
+| 05/12/2026 | EVM (índices e valores agregados) visível a quem vê o projeto; valor/hora e custo por apontamento continuam só PMO |
+| 05/12/2026 | Snapshot de EVM: semana segunda–domingo, gravado na primeira varredura após o domingo; semana perdida gravada depois com `late = true`; imutável |
+| 05/12/2026 | PV linear por dia útil da tarefa, somado por semana; marco PV 0; BAC = soma do custo planejado das tarefas da baseline |
+| 05/12/2026 | TRD-17: atualização = lançar % ou data real, ou apontar horas; limite em dias úteis; alerta ao responsável (ou Gerente), resolvido na próxima atualização |
+| 05/12/2026 | Despesas: Gerente e PMO lançam, só na Execução; anexo na fatia 8 |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -249,7 +283,7 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 | --- | --- | --- |
 | NUC-06 | 2 | Depende de alocação por período (`project_member.allocation_pct`) e do alerta de sobrecarga |
 | NUC-07 | 2 | Depende do apontamento de horas (`time_entry`) e do rate card por vigência |
-| COR-04 | 5 | Depende de baseline (`baseline_item`); a correção já grava `audit_log.action = 'correction'` |
+| COR-04 | 5 | Feita na fatia 5a (`TRD.execution.rules.test.ts`) |
 | COR-05 | 9 | Depende do Índice de Aderência (`adherence_score`); mesma fonte da correção |
 | USR-06 | 6 (PO/SM) | Parte Gerente/Patrocinador feita na fatia 4; PO e SM dependem do Scrum (`test.todo` em `USR.rules.test.ts`) |
 
@@ -277,6 +311,14 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 5a:
+  - Perguntas ao Igor: dividir um impacto grande em várias CRs pequenas contorna o limite da TRD-06 (a spec não trata); editar horas de apontamento de tarefa já concluída muda o AC retroativamente (hoje permitido); semanas de snapshot gravadas com atraso usam o EV do dia da gravação (decisão de 05/12, reconstruir pela auditoria seria a alternativa).
+  - Calendário/feriado alterado depois da baseline muda as datas planejadas no próximo recálculo do CPM (CR aprovada) e o PV corrente usa o calendário vivo, enquanto `baseline_pv` ficou gravado.
+  - `forecastSchedule` sem teste unitário próprio; término real em dia não útil desloca a previsão em um dia.
+  - Sem teste direto de UPDATE em `baseline` e `baseline_pv` (só `baseline_item` e `evm_snapshot`).
+  - A curva S só mostra EV/AC a partir da primeira semana fechada; o selo "corrigido" não tem captura nem e2e.
+  - Na aba EAP a tela não desabilita a edição com baseline (o servidor recusa com TRD-05).
+  - `GET /raci` mostra como colunas os membros do projeto e quem já está no RACI.
 - Fatia 4:
   - O diálogo "Trocar patrocinador ou gerente" não foi conferido por captura nem coberto por e2e. A API está testada.
   - O banco de desenvolvimento ficou com dados de teste do ui-builder (TRD-51790 e o ALF-002 promovido). Rode `pnpm db:seed` num banco recriado para voltar ao seed padrão.

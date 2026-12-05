@@ -2,6 +2,10 @@ import { z } from "zod";
 import {
   ABSENCE_REASONS,
   DENSITIES,
+  EXPENSE_CATEGORIES,
+  RACI_LETTERS,
+  RISK_STATUSES,
+  RISK_STRATEGIES,
   DEPENDENCY_TYPES,
   GLOBAL_ROLES,
   PROJECT_ROLES,
@@ -343,3 +347,125 @@ export const requiredRolesSchema = z.object({
   reason: z.string().default(""),
 });
 export type RequiredRolesInput = z.infer<typeof requiredRolesSchema>;
+
+// ---------- Tradicional II (fatia 5a) ----------
+
+/**
+ * Avanço físico (TRD-09/11). Decisão do Igor (05/12/2026): status derivado —
+ * início real → em andamento; término real com 100% → concluída.
+ */
+export const progressSchema = z.object({
+  percent: z.number().min(0).max(100).optional(),
+  actualStart: isoDate.nullish(),
+  actualFinish: isoDate.nullish(),
+});
+export type ProgressInput = z.infer<typeof progressSchema>;
+
+/** Referência a um item criado por uma operação anterior da mesma CR: "new:<índice>". */
+const ref = z.string().regex(/^(new:\d{1,3}|[0-9a-f-]{36})$/i, "Id ou new:<índice da operação>");
+
+/**
+ * Operações de uma change request (decisão do Igor, 05/12/2026). Aplicadas na
+ * ordem, só quando a CR é aprovada.
+ */
+export const crOperationSchema = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("update_task"),
+    taskId: z.string().uuid(),
+    name: z.string().trim().min(1).optional(),
+    durationDays: z.number().int().min(0).max(3650).optional(),
+    plannedHours: z.number().nonnegative().nullish(),
+    plannedCost: z.number().nonnegative().nullish(),
+    responsiblePersonId: z.string().uuid().nullish(),
+  }),
+  z.object({
+    op: z.literal("create_task"),
+    wbsNodeId: ref,
+    name: z.string().trim().min(1),
+    kind: z.enum(TASK_KINDS).default("task"),
+    durationDays: z.number().int().min(0).max(3650),
+    plannedHours: z.number().nonnegative().nullish(),
+    plannedCost: z.number().nonnegative().nullish(),
+    responsiblePersonId: z.string().uuid().nullish(),
+    /** TRD-11: retrabalho de uma tarefa concluída. */
+    reworkOfTaskId: z.string().uuid().nullish(),
+  }),
+  z.object({ op: z.literal("cancel_task"), taskId: z.string().uuid() }),
+  z.object({
+    op: z.literal("add_dependency"),
+    predecessorId: ref,
+    successorId: ref,
+    type: z.enum(DEPENDENCY_TYPES),
+    lagDays: z.number().int().min(-3650).max(3650).default(0),
+  }),
+  z.object({ op: z.literal("remove_dependency"), dependencyId: z.string().uuid() }),
+  z.object({
+    op: z.literal("create_wbs_node"),
+    kind: z.enum(WBS_KINDS),
+    parentId: ref.nullish(),
+    name: z.string().trim().min(1),
+    responsiblePersonId: z.string().uuid().nullish(),
+    acceptanceCriteria: text,
+    dictionary: text,
+  }),
+  z.object({
+    op: z.literal("update_wbs_node"),
+    wbsNodeId: z.string().uuid(),
+    name: z.string().trim().min(1).optional(),
+    responsiblePersonId: z.string().uuid().nullish(),
+    acceptanceCriteria: text,
+    dictionary: text,
+  }),
+]);
+export type CrOperation = z.infer<typeof crOperationSchema>;
+
+export const changeRequestInputSchema = z.object({
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  justification: z.string().trim().min(1),
+  alternatives: text,
+  operations: z.array(crOperationSchema).max(200),
+});
+export type ChangeRequestInput = z.infer<typeof changeRequestInputSchema>;
+export const changeRequestUpdateSchema = changeRequestInputSchema.partial();
+export type ChangeRequestUpdate = z.infer<typeof changeRequestUpdateSchema>;
+export const crDecisionSchema = z.object({ note: z.string().trim().default("") });
+
+const score = z.number().int().min(1).max(5);
+export const riskInputSchema = z.object({
+  title: z.string().trim().min(1),
+  description: text,
+  category: text,
+  probability: score,
+  impact: score,
+  strategy: z.enum(RISK_STRATEGIES).nullish(),
+  responsePlan: text,
+  trigger: text,
+  ownerPersonId: z.string().uuid().nullish(),
+  dueDate: isoDate.nullish(),
+  costImpact: z.number().nullish(),
+  scheduleImpactDays: z.number().int().nullish(),
+  residualProbability: score.nullish(),
+  residualImpact: score.nullish(),
+  status: z.enum(RISK_STATUSES).optional(),
+});
+export type RiskInput = z.infer<typeof riskInputSchema>;
+export const riskUpdateSchema = riskInputSchema.partial();
+export type RiskUpdate = z.infer<typeof riskUpdateSchema>;
+
+/** Uma célula do RACI; letter null limpa a célula. FER-06: só pessoa cadastrada. */
+export const raciCellSchema = z.object({
+  wbsNodeId: z.string().uuid(),
+  personId: z.string().uuid(),
+  letter: z.enum(RACI_LETTERS).nullable(),
+});
+export type RaciCellInput = z.infer<typeof raciCellSchema>;
+
+export const expenseInputSchema = z.object({
+  spentOn: isoDate,
+  amount: z.number().positive(),
+  category: z.enum(EXPENSE_CATEGORIES),
+  description: z.string().trim().min(1),
+  wbsNodeId: z.string().uuid().nullish(),
+});
+export type ExpenseInput = z.infer<typeof expenseInputSchema>;

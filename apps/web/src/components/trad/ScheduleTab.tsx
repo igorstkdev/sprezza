@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Link2, Plus, Archive } from "lucide-react";
-import { DEPENDENCY_TYPES, DEPENDENCY_TYPE_LABELS, type RuleErrorBody } from "@sprezza/shared";
+import { ChevronDown, ChevronUp, Gauge, Link2, Plus, Archive } from "lucide-react";
+import { DEPENDENCY_TYPES, DEPENDENCY_TYPE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sprezza/shared";
 import { api } from "../../lib/api";
 import { asRuleError, fmtDate, fmtNum } from "../../lib/format";
 import {
@@ -23,6 +23,7 @@ import { Dialog } from "../Dialog";
 import { SelectField, TextField } from "../TextField";
 import { StatusPill } from "../StatusPill";
 import { useToast } from "../Toast";
+import { CorrectionAuditDialog } from "./CorrectionAuditDialog";
 
 const field =
   "w-full h-8 px-2 rounded-sm border border-transparent bg-transparent text-label text-text transition-colors duration-150 ease-out " +
@@ -31,9 +32,10 @@ const iconBtn =
   "inline-flex items-center justify-center size-7 rounded-sm border border-transparent bg-transparent text-text-muted cursor-pointer " +
   "transition-colors duration-150 ease-out hover:enabled:bg-surface-muted hover:enabled:text-text disabled:opacity-40 disabled:cursor-not-allowed";
 
-const COLS = 13;
+const BASE_COLS = 13;
+const EXEC_COLS = 4;
 
-export function ScheduleTab({ projectId }: { projectId: string }) {
+export function ScheduleTab({ projectId, phase, onOpenBaseline }: { projectId: string; phase: ProjectPhase; onOpenBaseline: () => void }) {
   const schedule = useSchedule(projectId);
   const wbs = useWbs(projectId);
   const refresh = useRefreshTrad(projectId);
@@ -44,9 +46,16 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
   const [version, setVersion] = useState(0);
   const [adding, setAdding] = useState<{ pkg: WbsNode; kind: "task" | "milestone" } | null>(null);
   const [depsFor, setDepsFor] = useState<string | null>(null);
-  const canEdit = useCanEditPlan(projectId);
+  const [progressFor, setProgressFor] = useState<SchedTask | null>(null);
+  const [auditFor, setAuditFor] = useState<SchedTask | null>(null);
+  const canManage = useCanEditPlan(projectId);
 
   const s = schedule.data;
+  // TRD-05: com baseline, o plano só muda por change request. A recusa é do servidor; aqui só some o convite.
+  const baselined = !!s?.baselined;
+  const canEdit = canManage && !baselined;
+  const exec = phase === "execution" || phase === "closing";
+  const COLS = BASE_COLS + (exec ? EXEC_COLS : 0);
   const packages = (wbs.data ?? []).filter((n) => n.kind === "work_package");
 
   async function act(fn: () => Promise<unknown>, done?: string) {
@@ -74,20 +83,29 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
     <>
       <h2 className="m-0 text-subtitle">{t.trad.schedule.title}</h2>
       {s && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${s.forecastFinish ? "lg:grid-cols-4" : "lg:grid-cols-3"} gap-4`}>
           <Summary label={t.trad.schedule.start} value={s.projectStart ? fmtDate(s.projectStart) : "—"} />
           <Summary label={t.trad.schedule.finish} value={s.projectFinish ? fmtDate(s.projectFinish) : "—"} />
           <Summary label={t.trad.schedule.duration} value={t.trad.schedule.days(s.projectDuration)} />
+          {s.forecastFinish && <Summary label={t.trad.exec.forecastFinish} value={fmtDate(s.forecastFinish)} />}
         </div>
       )}
       <p className="m-0 text-caption text-text-muted">{t.trad.schedule.computedHint}</p>
+      {baselined && (
+        <div className="bg-surface-muted border border-border rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3" data-testid="baselined-notice">
+          <span className="text-label">{t.trad.exec.baselinedNotice}</span>
+          <Button size="sm" onClick={onOpenBaseline}>
+            {t.trad.exec.goToCr}
+          </Button>
+        </div>
+      )}
       {error && <BlockedPanel error={error} />}
       {schedule.error && <BlockedPanel error={asRuleError(schedule.error)} />}
       {wbs.error && <BlockedPanel error={asRuleError(wbs.error)} />}
       {s && wbs.data && packages.length === 0 && <p className="m-0 px-3 py-6 text-center text-text-muted bg-surface border border-border rounded-lg">{t.trad.schedule.noPackages}</p>}
       {s && packages.length > 0 && (
         <div className="relative bg-surface border border-border rounded-lg overflow-x-auto">
-          <table className="w-full border-separate border-spacing-0 min-w-[1060px]" aria-label={t.trad.schedule.title}>
+          <table className={`w-full border-separate border-spacing-0 ${exec ? "min-w-[1400px]" : "min-w-[1060px]"}`} aria-label={t.trad.schedule.title}>
             <thead>
               <tr>
                 {[
@@ -98,6 +116,14 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
                   [t.trad.schedule.predecessors, "left"],
                   [t.trad.schedule.plannedStart, "left"],
                   [t.trad.schedule.plannedFinish, "left"],
+                  ...(exec
+                    ? [
+                        [t.trad.exec.actualStart, "left"],
+                        [t.trad.exec.actualFinish, "left"],
+                        [t.trad.exec.percent, "right"],
+                        [t.trad.exec.forecast, "left"],
+                      ]
+                    : []),
                   [t.trad.schedule.float, "right"],
                   [t.trad.schedule.critical, "left"],
                   [t.trad.schedule.responsible, "left"],
@@ -107,7 +133,7 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
                 ].map(([h, align], i) => (
                   <th
                     key={i}
-                    className={`text-caption font-medium text-text-muted bg-surface-muted px-2 py-2 border-b border-border ${i === COLS - 1 ? "sticky right-0 border-l w-24" : ""} ${align === "right" ? "text-right" : "text-left"}`}
+                    className={`text-caption font-medium text-text-muted bg-surface-muted px-2 py-2 border-b border-border ${i === COLS - 1 ? "sticky right-0 border-l w-28" : ""} ${align === "right" ? "text-right" : "text-left"}`}
                   >
                     {h || <span className="sr-only">{t.common.actions}</span>}
                   </th>
@@ -125,7 +151,11 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
                     schedule={s}
                     persons={persons.data ?? []}
                     canEdit={canEdit}
+                    exec={exec}
+                    cols={COLS}
                     version={version}
+                    onProgress={setProgressFor}
+                    onAudit={setAuditFor}
                     onPatch={patch}
                     onMove={move}
                     onAdd={(kind) => setAdding({ pkg, kind })}
@@ -152,6 +182,19 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
           }}
         />
       )}
+      {progressFor && (
+        <ProgressDialog
+          projectId={projectId}
+          task={progressFor}
+          onClose={() => setProgressFor(null)}
+          onSaved={() => {
+            toast(t.trad.exec.progressSaved);
+            setError(null);
+            refresh();
+          }}
+        />
+      )}
+      {auditFor && <CorrectionAuditDialog projectId={projectId} task={auditFor} onClose={() => setAuditFor(null)} />}
       {depsFor && s && s.tasks.some((x) => x.id === depsFor) && (
         <DepsDialog projectId={projectId} taskId={depsFor} schedule={s} canEdit={canEdit} onClose={() => setDepsFor(null)} onChanged={refresh} />
       )}
@@ -174,7 +217,11 @@ function PackageRows({
   schedule,
   persons,
   canEdit,
+  exec,
+  cols: COLS,
   version,
+  onProgress,
+  onAudit,
   onPatch,
   onMove,
   onAdd,
@@ -186,7 +233,11 @@ function PackageRows({
   schedule: Schedule;
   persons: Person[];
   canEdit: boolean;
+  exec: boolean;
+  cols: number;
   version: number;
+  onProgress: (task: SchedTask) => void;
+  onAudit: (task: SchedTask) => void;
   onPatch: (task: SchedTask, body: Record<string, unknown>) => Promise<void>;
   onMove: (task: SchedTask, siblings: SchedTask[], dir: -1 | 1) => void;
   onAdd: (kind: "task" | "milestone") => void;
@@ -244,7 +295,23 @@ function PackageRows({
                 onBlur={(e) => e.target.value.trim() && e.target.value !== task.name && void onPatch(task, { name: e.target.value })}
               />
             </td>
-            <td className={cell}>{task.kind === "milestone" ? <StatusPill tone="accent">{t.trad.schedule.milestone}</StatusPill> : null}</td>
+            <td className={cell}>
+              <div className="flex flex-wrap items-center gap-1">
+                {task.kind === "milestone" && <StatusPill tone="accent">{t.trad.schedule.milestone}</StatusPill>}
+                {task.reworkOfTaskId && <StatusPill tone="neutral">{t.trad.exec.rework}</StatusPill>}
+                {task.corrected && (
+                  <button
+                    type="button"
+                    className="p-0 border-0 bg-transparent cursor-pointer rounded-pill focus-visible:outline-2 focus-visible:outline-accent"
+                    title={t.trad.exec.correctedHint}
+                    aria-label={`${t.trad.exec.corrected}: ${task.name}. ${t.trad.exec.correctedHint}`}
+                    onClick={() => onAudit(task)}
+                  >
+                    <StatusPill tone="neutral">{t.trad.exec.corrected}</StatusPill>
+                  </button>
+                )}
+              </div>
+            </td>
             <td className={`${cell} w-24`}>
               <input
                 key={`d-${k}-${task.durationDays}`}
@@ -271,6 +338,14 @@ function PackageRows({
             </td>
             <td className={`${cell} num whitespace-nowrap`}>{task.plannedStart ? fmtDate(task.plannedStart) : "—"}</td>
             <td className={`${cell} num whitespace-nowrap`}>{task.plannedFinish ? fmtDate(task.plannedFinish) : "—"}</td>
+            {exec && (
+              <>
+                <td className={`${cell} num whitespace-nowrap`}>{task.actualStart ? fmtDate(task.actualStart) : "—"}</td>
+                <td className={`${cell} num whitespace-nowrap`}>{task.actualFinish ? fmtDate(task.actualFinish) : "—"}</td>
+                <td className={`${cell} num text-right`}>{task.percentComplete == null ? "—" : `${fmtNum(task.percentComplete, 0)}%`}</td>
+                <td className={`${cell} num whitespace-nowrap`}>{task.forecastFinish ? fmtDate(task.forecastFinish) : "—"}</td>
+              </>
+            )}
             <td className={`${cell} num text-right`}>{task.totalFloat == null ? "—" : task.totalFloat}</td>
             <td className={cell}>{task.isCritical ? <StatusPill tone="critical">{t.trad.schedule.criticalYes}</StatusPill> : <span className="text-text-muted">—</span>}</td>
             <td className={cell} style={{ minWidth: 130 }}>
@@ -313,6 +388,19 @@ function PackageRows({
               />
             </td>
             <td className={`${cell} whitespace-nowrap sticky right-0 bg-surface border-l border-border`}>
+              {exec && task.status !== "cancelled" && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className={iconBtn}
+                    title={t.trad.exec.logProgress}
+                    aria-label={`${t.trad.exec.logProgress}: ${task.name}`}
+                    onClick={() => onProgress(task)}
+                  >
+                    <Gauge size={16} strokeWidth={1.5} aria-hidden />
+                  </button>
+                </div>
+              )}
               {canEdit && (
                 <div className="flex justify-end">
                   <button type="button" className={iconBtn} title={t.trad.schedule.moveUp} aria-label={`${t.trad.schedule.moveUp}: ${task.name}`} disabled={i === 0} onClick={() => onMove(task, rows, -1)}>
@@ -391,6 +479,46 @@ function AddTaskDialog({
           <Button onClick={onClose}>{t.common.cancel}</Button>
           <Button variant="primary" type="submit">
             {t.trad.wbs.add}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Lançamento de avanço (TRD-09, TRD-11, TRD-04): o servidor valida as datas reais e deriva o status. */
+function ProgressDialog({ projectId, task, onClose, onSaved }: { projectId: string; task: SchedTask; onClose: () => void; onSaved: () => void }) {
+  const [percent, setPercent] = useState(task.percentComplete == null ? "0" : String(Number(task.percentComplete)));
+  const [start, setStart] = useState(task.actualStart ?? "");
+  const [finish, setFinish] = useState(task.actualFinish ?? "");
+  const [error, setError] = useState<RuleErrorBody | null>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    try {
+      await api("POST", `/api/projects/${projectId}/schedule/tasks/${task.id}/progress`, {
+        percent: Number(percent.replace(",", ".")),
+        actualStart: start || null,
+        actualFinish: finish || null,
+      });
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(asRuleError(err));
+    }
+  }
+  return (
+    <Dialog open onClose={onClose} title={t.trad.exec.progressTitle} description={t.trad.exec.progressOf(`${task.code} ${task.name}`)}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TextField label={t.trad.exec.percentLabel} type="number" min={0} max={100} step="any" value={percent} onChange={(e) => setPercent(e.target.value)} required className="[&_input]:font-mono" />
+        <div className="grid grid-cols-2 gap-3">
+          <TextField label={t.trad.exec.actualStart} type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+          <TextField label={t.trad.exec.actualFinish} type="date" value={finish} onChange={(e) => setFinish(e.target.value)} />
+        </div>
+        {error && <BlockedPanel error={error} />}
+        <div className="flex justify-end gap-2.5">
+          <Button onClick={onClose}>{t.common.cancel}</Button>
+          <Button variant="primary" type="submit">
+            {t.trad.exec.logProgress}
           </Button>
         </div>
       </form>

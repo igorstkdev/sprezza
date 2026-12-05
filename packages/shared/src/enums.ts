@@ -118,3 +118,36 @@ export const WBS_EXECUTION_MODES = ["predictive", "agile"] as const;
 
 export const HEALTH_LEVELS = ["green", "amber", "red", "n_a"] as const;
 export type HealthLevel = (typeof HEALTH_LEVELS)[number];
+
+// ---------- Tradicional II (fatia 5a) ----------
+export const CR_STATUSES = ["draft", "submitted", "approved", "rejected"] as const;
+export type CrStatus = (typeof CR_STATUSES)[number];
+export const CR_STATUS_LABELS: Record<CrStatus, string> = {
+  draft: "Rascunho",
+  submitted: "Submetida",
+  approved: "Aprovada",
+  rejected: "Rejeitada",
+};
+export const RISK_STRATEGIES = ["avoid", "mitigate", "transfer", "accept", "exploit"] as const;
+export type RiskStrategy = (typeof RISK_STRATEGIES)[number];
+export const RISK_STRATEGY_LABELS: Record<RiskStrategy, string> = {
+  avoid: "Evitar",
+  mitigate: "Mitigar",
+  transfer: "Transferir",
+  accept: "Aceitar",
+  exploit: "Explorar",
+};
+export const RISK_STATUSES = ["identified", "analyzing", "planned", "monitoring", "occurred", "closed"] as const;
+export type RiskStatus = (typeof RISK_STATUSES)[number];
+export const RISK_STATUS_LABELS: Record<RiskStatus, string> = {
+  identified: "Identificado",
+  analyzing: "Em análise",
+  planned: "Planejado",
+  monitoring: "Monitorando",
+  occurred: "Ocorrido",
+  closed: "Fechado",
+};
+export const RACI_LETTERS = ["r", "a", "c", "i"] as const;
+export type RaciLetter = (typeof RACI_LETTERS)[number];
+export const EXPENSE_CATEGORIES = ["capex", "opex"] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];

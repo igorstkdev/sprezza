@@ -26,11 +26,16 @@ import {
   ABSENCE_REASONS,
   ALERT_SEVERITIES,
   AUDIT_ACTIONS,
+  CR_STATUSES,
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_TYPES,
   DENSITIES,
   DEPENDENCY_TYPES,
+  EXPENSE_CATEGORIES,
   GLOBAL_ROLES,
+  RACI_LETTERS,
+  RISK_STATUSES,
+  RISK_STRATEGIES,
   HEALTH_LEVELS,
   HOLIDAY_SOURCES,
   PROJECT_PHASES,
@@ -288,6 +293,8 @@ export const project = pgTable(
     tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
     customFields: jsonb("custom_fields").notNull().default({}),
     promotedFromSimpleAt: tstz("promoted_from_simple_at"),
+    /** Fatia 5a: dia em que o Tradicional entrou na Execução (base das semanas do snapshot de EVM). */
+    executionStartedOn: date("execution_started_on"),
   },
   (t) => [
     unique("project_org_code_uq").on(t.orgId, t.code),
@@ -399,6 +406,8 @@ export const task = pgTable(
     plannedHours: numeric("planned_hours", { precision: 10, scale: 2 }),
     plannedCost: numeric("planned_cost", { precision: 14, scale: 2 }),
     reworkOfTaskId: uuid("rework_of_task_id"),
+    /** TRD-17: último dia com avanço lançado ou horas apontadas na tarefa. */
+    lastProgressOn: date("last_progress_on"),
     notes: text("notes"),
     rank: text("rank").notNull(),
     customFields: jsonb("custom_fields").notNull().default({}),
@@ -570,5 +579,216 @@ export const cpmResult = pgTable("cpm_result", {
   lateFinish: integer("late_finish").notNull(),
   totalFloat: integer("total_float").notNull(),
   isCritical: boolean("is_critical").notNull(),
+  /** Fatia 5a: CPM de previsão (datas reais + avanço), base do término previsto. */
+  forecastStart: date("forecast_start"),
+  forecastFinish: date("forecast_finish"),
   computedAt: tstz("computed_at").notNull().defaultNow(),
 });
+
+// ---------- Tradicional II (fatia 5a) ----------
+
+export const crStatusEnum = pgEnum("cr_status", CR_STATUSES);
+export const riskStrategyEnum = pgEnum("risk_strategy", RISK_STRATEGIES);
+export const riskStatusEnum = pgEnum("risk_status", RISK_STATUSES);
+export const raciLetterEnum = pgEnum("raci_letter", RACI_LETTERS);
+export const expenseCategoryEnum = pgEnum("expense_category", EXPENSE_CATEGORIES);
+
+/** Change request (§4.4). Aprovada, gera nova versão de baseline (TRD-05/06). */
+export const changeRequest = pgTable(
+  "change_request",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    justification: text("justification").notNull(),
+    requestedBy: uuid("requested_by")
+      .notNull()
+      .references(() => appUser.id),
+    impactDays: integer("impact_days").notNull().default(0),
+    impactCost: numeric("impact_cost", { precision: 14, scale: 2 }).notNull().default("0"),
+    alternatives: text("alternatives"),
+    status: crStatusEnum("status").notNull().default("draft"),
+    submittedAt: tstz("submitted_at"),
+    decidedBy: uuid("decided_by").references(() => appUser.id),
+    decidedAt: tstz("decided_at"),
+    decisionNote: text("decision_note"),
+    proposedChanges: jsonb("proposed_changes").notNull().default([]),
+  },
+  (t) => [uniqueIndex("change_request_code_uq").on(t.projectId, t.code)],
+);
+
+/** Baseline versionada (§4.4). v1 no G2; imutável (só INSERT). */
+export const baseline = pgTable(
+  "baseline",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    version: integer("version").notNull(),
+    approvedBy: uuid("approved_by")
+      .notNull()
+      .references(() => appUser.id),
+    approvedAt: tstz("approved_at").notNull().defaultNow(),
+    changeRequestId: uuid("change_request_id").references(() => changeRequest.id),
+  },
+  (t) => [uniqueIndex("baseline_project_version_uq").on(t.projectId, t.version)],
+);
+
+export const baselineItem = pgTable(
+  "baseline_item",
+  {
+    ...standard(),
+    baselineId: uuid("baseline_id")
+      .notNull()
+      .references(() => baseline.id),
+    taskId: uuid("task_id").references(() => task.id),
+    wbsNodeId: uuid("wbs_node_id").references(() => wbsNode.id),
+    plannedStart: date("planned_start"),
+    plannedFinish: date("planned_finish"),
+    plannedHours: numeric("planned_hours", { precision: 10, scale: 2 }),
+    plannedCost: numeric("planned_cost", { precision: 14, scale: 2 }),
+    snapshot: jsonb("snapshot").notNull().default({}),
+  },
+  (t) => [
+    check("baseline_item_one_target", sql`num_nonnulls(${t.taskId}, ${t.wbsNodeId}) = 1`),
+    index("baseline_item_baseline_idx").on(t.baselineId),
+  ],
+);
+
+/** Curva S planejada (PV acumulado por semana). */
+export const baselinePv = pgTable(
+  "baseline_pv",
+  {
+    ...standard(),
+    baselineId: uuid("baseline_id")
+      .notNull()
+      .references(() => baseline.id),
+    periodStart: date("period_start").notNull(),
+    pvCumulative: numeric("pv_cumulative", { precision: 14, scale: 2 }).notNull(),
+  },
+  (t) => [uniqueIndex("baseline_pv_uq").on(t.baselineId, t.periodStart)],
+);
+
+/** Snapshot semanal de EVM (TRD-16). Imutável. Resultado de cálculo. */
+export const evmSnapshot = pgTable(
+  "evm_snapshot",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    weekStart: date("week_start").notNull(),
+    baselineVersion: integer("baseline_version").notNull(),
+    bac: numeric("bac", { precision: 14, scale: 2 }).notNull(),
+    pv: numeric("pv", { precision: 14, scale: 2 }).notNull(),
+    ev: numeric("ev", { precision: 14, scale: 2 }).notNull(),
+    ac: numeric("ac", { precision: 14, scale: 2 }).notNull(),
+    sv: numeric("sv", { precision: 14, scale: 2 }).notNull(),
+    cv: numeric("cv", { precision: 14, scale: 2 }).notNull(),
+    spi: numeric("spi", { precision: 12, scale: 6 }),
+    cpi: numeric("cpi", { precision: 12, scale: 6 }),
+    eacCpi: numeric("eac_cpi", { precision: 14, scale: 2 }),
+    eacAdditive: numeric("eac_additive", { precision: 14, scale: 2 }).notNull(),
+    eacComposite: numeric("eac_composite", { precision: 14, scale: 2 }),
+    etc: numeric("etc", { precision: 14, scale: 2 }),
+    vac: numeric("vac", { precision: 14, scale: 2 }),
+    tcpi: numeric("tcpi", { precision: 12, scale: 6 }),
+    forecastFinish: date("forecast_finish"),
+    /** Gravado depois da segunda-feira seguinte (servidor parado). */
+    late: boolean("late").notNull().default(false),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("evm_snapshot_week_uq").on(t.projectId, t.weekStart)],
+);
+
+/** Despesa do projeto: entra no AC do EVM. */
+export const expense = pgTable(
+  "expense",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    wbsNodeId: uuid("wbs_node_id").references(() => wbsNode.id),
+    spentOn: date("spent_on").notNull(),
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+    category: expenseCategoryEnum("category").notNull(),
+    description: text("description").notNull(),
+    documentId: uuid("document_id"),
+  },
+  (t) => [check("expense_amount_positive", sql`${t.amount} > 0`), index("expense_project_idx").on(t.projectId, t.spentOn)],
+);
+
+/** Risco (§7.1), versão mínima da fatia 5a. TRD-12 no serviço. */
+export const risk = pgTable(
+  "risk",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    category: text("category"),
+    probability: smallint("probability").notNull(),
+    impact: smallint("impact").notNull(),
+    score: smallint("score").generatedAlwaysAs(sql`probability * impact`),
+    strategy: riskStrategyEnum("strategy"),
+    responsePlan: text("response_plan"),
+    trigger: text("trigger"),
+    ownerPersonId: uuid("owner_person_id").references(() => person.id),
+    dueDate: date("due_date"),
+    costImpact: numeric("cost_impact", { precision: 14, scale: 2 }),
+    scheduleImpactDays: integer("schedule_impact_days"),
+    residualProbability: smallint("residual_probability"),
+    residualImpact: smallint("residual_impact"),
+    status: riskStatusEnum("status").notNull().default("identified"),
+    customFields: jsonb("custom_fields").notNull().default({}),
+  },
+  (t) => [
+    check("risk_probability_range", sql`${t.probability} between 1 and 5`),
+    check("risk_impact_range", sql`${t.impact} between 1 and 5`),
+    uniqueIndex("risk_project_code_uq").on(t.projectId, t.code),
+  ],
+);
+
+/** Revisão de riscos do Gerente (decisão do Igor, 05/12/2026; TRD-03). */
+export const riskReview = pgTable("risk_review", {
+  ...standard(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => project.id),
+  reviewedBy: uuid("reviewed_by")
+    .notNull()
+    .references(() => appUser.id),
+  reviewedAt: tstz("reviewed_at").notNull().defaultNow(),
+});
+
+/** RACI: linhas = entregas, colunas = pessoas cadastradas (FER-06); um "A" por entrega (TRD-03). */
+export const raciAssignment = pgTable(
+  "raci_assignment",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    wbsNodeId: uuid("wbs_node_id")
+      .notNull()
+      .references(() => wbsNode.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id),
+    letter: raciLetterEnum("letter").notNull(),
+  },
+  (t) => [
+    uniqueIndex("raci_cell_uq").on(t.wbsNodeId, t.personId).where(sql`${t.archivedAt} IS NULL`),
+    uniqueIndex("raci_one_a_uq").on(t.wbsNodeId).where(sql`${t.letter} = 'a' AND ${t.archivedAt} IS NULL`),
+  ],
+);

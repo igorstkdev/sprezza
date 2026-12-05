@@ -1,19 +1,24 @@
-// Varredura diária (SIM-03, SIM-04): quando o dia vira, tarefas que venceram
+// Varredura diária (SIM-03, SIM-04; TRD-16 e TRD-17 na fatia 5a): quando o dia vira, tarefas que venceram
 // sem nenhuma escrita precisam do alerta e a saúde muda. Roda em cada
 // organização, no fuso dela, sem usuário no contexto (auditoria sem ator).
 // Idempotente: rodar duas vezes no mesmo dia não abre alerta repetido.
 import { sql } from "drizzle-orm";
 import { withTx, type Db } from "../db/client.js";
+import { sweepTraditional } from "./evm-service.js";
 import { evaluateOverdue, orgToday, recomputeSimpleHealth, OVERDUE } from "./simple-rules-service.js";
 
 export interface SweepOptions {
   /** Só nos testes: simula o dia. */
   today?: string;
+  /** Só nos testes: limita a varredura a estas organizações. */
+  orgIds?: string[];
 }
 
 export async function runDailySweep(db: Db, opts: SweepOptions = {}): Promise<{ orgs: number }> {
   const orgs = await db.execute<{ id: string } & Record<string, unknown>>(sql`select sweep_org_ids() as id`);
+  const only = opts.orgIds ? new Set(opts.orgIds) : null;
   for (const { id: orgId } of orgs.rows) {
+    if (only && !only.has(orgId)) continue;
     await withTx(db, { orgId }, async (tx) => {
       const today = opts.today ?? (await orgToday(tx));
       const tasks = await tx.execute<{ id: string } & Record<string, unknown>>(
@@ -29,6 +34,8 @@ export async function runDailySweep(db: Db, opts: SweepOptions = {}): Promise<{ 
         sql`select id from project where type = 'simple' and archived_at is null`,
       );
       for (const p of projects.rows) await recomputeSimpleHealth(tx, p.id, today);
+      // Fatia 5a: previsão, snapshot semanal de EVM (TRD-16) e tarefa parada (TRD-17).
+      await sweepTraditional(tx, today);
     });
   }
   return { orgs: orgs.rows.length };

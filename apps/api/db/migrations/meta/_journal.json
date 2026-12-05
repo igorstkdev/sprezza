@@ -71,6 +71,20 @@
       "when": 1796396037197,
       "tag": "0009_fatia4_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796485453469,
+      "tag": "0010_traditional_execution",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796485471488,
+      "tag": "0011_fatia5a_rls",
+      "breakpoints": true
     }
   ]
 }

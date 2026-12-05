@@ -249,8 +249,26 @@ export function advancePhase(db: Db, auth: AuthCtx, projectId: string) {
       return { id: projectId, phase: "planning" as ProjectPhase };
     }
     if (a.phase === "planning") {
-      throw new RuleError(422, "TRD-04", "A Execução só abre com a baseline aprovada pelo patrocinador.", [
-        "Baseline aprovada pelo patrocinador",
+      // G2 (fatia 5a): a baseline v1 aprovada pelo patrocinador abre a Execução.
+      const b = await tx.execute(sql`select 1 from baseline where project_id = ${projectId} limit 1`);
+      if (!b.rows.length) {
+        throw new RuleError(422, "TRD-04", "A Execução só abre com a baseline aprovada pelo patrocinador.", [
+          "Baseline aprovada pelo patrocinador",
+        ]);
+      }
+      await setAuditTag(tx, "state_change", null);
+      await tx.execute(
+        sql`update project set phase = 'execution',
+              execution_started_on = (select (now() at time zone o.timezone)::date from organization o where o.id = app_org_id())
+            where id = ${projectId}`,
+      );
+      await setAuditTag(tx, null, null);
+      return { id: projectId, phase: "execution" as ProjectPhase };
+    }
+    if (a.phase === "execution") {
+      // G3 (TRD-14): aceite das entregas chega na fatia 5b; até lá nenhuma entrega está aceita.
+      throw new RuleError(422, "TRD-14", "O Encerramento só abre com todas as entregas aceitas ou canceladas por change request.", [
+        "Aceite de todas as entregas",
       ]);
     }
     throw new RuleError(422, "VALIDATION", "Esta fase ainda não pode ser avançada.", ["Gate da fase atual cumprido"]);

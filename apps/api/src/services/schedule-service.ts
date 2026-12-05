@@ -28,6 +28,7 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { computeCpm, type DependencyType } from "../lib/cpm.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { forecastFinish, forecastSchedule, type ForecastTask } from "../lib/forecast.js";
 import { rankAfter, rankBetween } from "../lib/rank.js";
 import { cpmDates, workdaySeries } from "../lib/workdays.js";
 import { loadCalendar } from "./simple-rules-service.js";
@@ -40,8 +41,33 @@ const ids = (list: readonly string[]) => sql.join(list.map((i) => sql`${i}::uuid
 async function planner(tx: Tx, auth: AuthCtx, projectId: string, what: string) {
   const a = await tradEditable(tx, auth, projectId, what);
   assertPlanningOpen(a);
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`schedule:${projectId}`}))`);
+  await lockSchedule(tx, projectId);
+  await assertNoBaseline(tx, projectId);
   return a;
+}
+
+export async function lockSchedule(tx: Tx, projectId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`schedule:${projectId}`}))`);
+}
+
+export async function hasBaseline(tx: Tx, projectId: string): Promise<boolean> {
+  const r = await tx.execute(sql`select 1 from baseline where project_id = ${projectId} limit 1`);
+  return r.rows.length > 0;
+}
+
+/**
+ * TRD-05: depois do G2 (baseline aprovada), escopo, datas e custo planejados
+ * só mudam por change request aprovada (change-request-service.applyChangeOps).
+ */
+export async function assertNoBaseline(tx: Tx, projectId: string): Promise<void> {
+  if (await hasBaseline(tx, projectId)) {
+    throw new RuleError(
+      422,
+      "TRD-05",
+      "Com a baseline aprovada, escopo, datas e custo planejados só mudam por change request aprovada.",
+      ["Change request aprovada com essa mudança"],
+    );
+  }
 }
 
 // ====================================================================== EAP
@@ -172,6 +198,14 @@ async function siblingRank(tx: Tx, projectId: string, parentId: string | null, a
 export function createWbsNode(db: Db, auth: AuthCtx, projectId: string, input: WbsNodeInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "monta a EAP");
+    const id = await insertWbsNode(tx, projectId, input);
+    return (await selectWbs(tx, projectId)).find((n) => n.id === id)!;
+  });
+}
+
+/** Cria o nó (sem checar permissão nem fase: quem chama já checou). */
+export async function insertWbsNode(tx: Tx, projectId: string, input: WbsNodeInput): Promise<string> {
+  {
     const parentId = input.parentId ?? null;
     const want = PARENT_KIND[input.kind];
     if (want === null ? parentId !== null : parentId === null) {
@@ -193,14 +227,20 @@ export function createWbsNode(db: Db, auth: AuthCtx, projectId: string, input: W
           returning id`,
     );
     await renumber(tx, projectId);
-    const id = r.rows[0]!.id;
-    return (await selectWbs(tx, projectId)).find((n) => n.id === id)!;
-  });
+    return r.rows[0]!.id;
+  }
 }
 
 export function updateWbsNode(db: Db, auth: AuthCtx, projectId: string, id: string, input: WbsNodeUpdate) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita a EAP");
+    await patchWbsNode(tx, projectId, id, input);
+    return (await selectWbs(tx, projectId)).find((n) => n.id === id)!;
+  });
+}
+
+export async function patchWbsNode(tx: Tx, projectId: string, id: string, input: WbsNodeUpdate): Promise<void> {
+  {
     await getNode(tx, projectId, id);
     if (input.responsiblePersonId !== undefined) await assertPerson(tx, input.responsiblePersonId);
     const set: ReturnType<typeof sql>[] = [];
@@ -210,8 +250,7 @@ export function updateWbsNode(db: Db, auth: AuthCtx, projectId: string, id: stri
     if (input.acceptanceCriteria !== undefined) put("acceptance_criteria", input.acceptanceCriteria ?? null);
     if (input.dictionary !== undefined) put("dictionary", input.dictionary ?? null);
     if (set.length) await tx.execute(sql`update wbs_node set ${sql.join(set, sql`, `)} where id = ${id}`);
-    return (await selectWbs(tx, projectId)).find((n) => n.id === id)!;
-  });
+  }
 }
 
 /** Reordena entre irmãos (o nível não muda). */
@@ -272,6 +311,18 @@ export interface ScheduleTaskDto {
   lateFinish: number | null;
   totalFloat: number | null;
   isCritical: boolean;
+  /** Fatia 5a: realizado e previsão. */
+  actualStart: string | null;
+  actualFinish: string | null;
+  percentComplete: string | null;
+  forecastStart: string | null;
+  forecastFinish: string | null;
+  reworkOfTaskId: string | null;
+  /** Está em alguma baseline aprovada. */
+  baselined: boolean;
+  /** COR-04: item baselinado corrigido por correção de registro. */
+  corrected: boolean;
+  correctionAuditId: string | null;
 }
 
 export interface ScheduleDependencyDto {
@@ -290,6 +341,10 @@ export interface ScheduleDto {
   projectDuration: number;
   /** Tarefas críticas por início cedo. */
   criticalPath: string[];
+  /** Fatia 5a: término previsto pelo CPM de previsão (só com baseline). */
+  forecastFinish: string | null;
+  /** Há baseline aprovada: o plano só muda por CR (TRD-05). */
+  baselined: boolean;
   tasks: ScheduleTaskDto[];
   dependencies: ScheduleDependencyDto[];
 }
@@ -300,9 +355,13 @@ export interface ScheduleDto {
  * que as citam não empurram ninguém (as `dependencies` voltam todas, para exibir).
  */
 async function loadGraph(tx: Tx, projectId: string) {
+  // Fatia 5a: com baseline, as concluídas voltam ao CPM do plano (o plano não
+  // depende do realizado). Antes dela, só a promoção (SIM-05) traz concluídas.
+  const withCompleted = await hasBaseline(tx, projectId);
   const t = await tx.execute<{ id: string; name: string; duration: number } & Record<string, unknown>>(
     sql`select id, name, coalesce(duration_days, 0)::float8 as duration from task
-        where project_id = ${projectId} and archived_at is null and status not in ('completed', 'cancelled')
+        where project_id = ${projectId} and archived_at is null
+          and status ${withCompleted ? sql`<> 'cancelled'` : sql`not in ('completed', 'cancelled')`}
         order by rank`,
   );
   const d = await tx.execute<ScheduleDependencyDto & Record<string, unknown>>(
@@ -364,10 +423,19 @@ async function selectSchedule(tx: Tx, projectId: string): Promise<ScheduleDto> {
           t.planned_hours::text as "plannedHours", t.planned_cost::text as "plannedCost", t.notes, t.rank,
           t.planned_start::text as "plannedStart", t.planned_finish::text as "plannedFinish",
           c.early_start as "earlyStart", c.early_finish as "earlyFinish", c.late_start as "lateStart",
-          c.late_finish as "lateFinish", c.total_float as "totalFloat", coalesce(c.is_critical, false) as "isCritical"
+          c.late_finish as "lateFinish", c.total_float as "totalFloat", coalesce(c.is_critical, false) as "isCritical",
+          t.actual_start::text as "actualStart", t.actual_finish::text as "actualFinish",
+          t.percent_complete::text as "percentComplete",
+          c.forecast_start::text as "forecastStart", c.forecast_finish::text as "forecastFinish",
+          t.rework_of_task_id as "reworkOfTaskId",
+          exists (select 1 from baseline_item bi where bi.task_id = t.id) as baselined,
+          cor.id as "correctionAuditId"
         from task t
         left join person pe on pe.id = t.responsible_person_id
         left join cpm_result c on c.task_id = t.id
+        left join lateral (select a.id::text as id from audit_log a
+                            where a.entity_type = 'task' and a.entity_id = t.id and a.action = 'correction'
+                            order by a.id desc limit 1) cor on true
         where t.project_id = ${projectId} and t.archived_at is null
         order by t.rank`,
   );
@@ -375,14 +443,62 @@ async function selectSchedule(tx: Tx, projectId: string): Promise<ScheduleDto> {
   const p = await tx.execute<{ start: string | null } & Record<string, unknown>>(
     sql`select start_date::text as start from project where id = ${projectId}`,
   );
-  const tasks = t.rows;
-  const finish = tasks.reduce<string | null>((m, x) => (x.plannedFinish && (!m || x.plannedFinish > m) ? x.plannedFinish : m), null);
-  const duration = tasks.reduce((m, x) => Math.max(m, x.earlyFinish ?? 0), 0);
-  const criticalPath = tasks
+  // COR-04: a marca "corrigido" vale para item baselinado.
+  const tasks = t.rows.map((x) => {
+    const corrected = x.baselined && x.correctionAuditId !== null;
+    return { ...x, corrected, correctionAuditId: corrected ? x.correctionAuditId : null };
+  });
+  const live = tasks.filter((x) => x.status !== "cancelled");
+  const finish = live.reduce<string | null>((m, x) => (x.plannedFinish && (!m || x.plannedFinish > m) ? x.plannedFinish : m), null);
+  const forecast = live.reduce<string | null>((m, x) => (x.forecastFinish && (!m || x.forecastFinish > m) ? x.forecastFinish : m), null);
+  const duration = live.reduce((m, x) => Math.max(m, x.earlyFinish ?? 0), 0);
+  const criticalPath = live
     .filter((x) => x.isCritical)
     .sort((a, b) => (a.earlyStart ?? 0) - (b.earlyStart ?? 0) || (a.earlyFinish ?? 0) - (b.earlyFinish ?? 0))
     .map((x) => x.id);
-  return { projectStart: p.rows[0]?.start ?? null, projectFinish: finish, projectDuration: duration, criticalPath, tasks, dependencies: deps };
+  return {
+    projectStart: p.rows[0]?.start ?? null,
+    projectFinish: finish,
+    projectDuration: duration,
+    criticalPath,
+    forecastFinish: forecast,
+    baselined: await hasBaseline(tx, projectId),
+    tasks,
+    dependencies: deps,
+  };
+}
+
+/**
+ * Fatia 5a: CPM de previsão (datas reais + avanço) gravado em
+ * cpm_result.forecast_*. Só com baseline; roda a cada avanço, CR aplicada e na
+ * varredura diária (hoje muda).
+ */
+export async function recomputeForecast(tx: Tx, projectId: string, today: string): Promise<string | null> {
+  if (!(await hasBaseline(tx, projectId))) return null;
+  const t = await tx.execute<{
+    id: string; duration: number; status: ForecastTask["status"]; actualStart: string | null; actualFinish: string | null; percent: number;
+  } & Record<string, unknown>>(
+    sql`select id, coalesce(duration_days, 0)::float8 as duration, status::text as status,
+          actual_start::text as "actualStart", actual_finish::text as "actualFinish",
+          coalesce(percent_complete, 0)::float8 as percent
+        from task where project_id = ${projectId} and archived_at is null order by rank`,
+  );
+  const { deps } = await loadGraph(tx, projectId);
+  const p = await tx.execute<{ start: string } & Record<string, unknown>>(
+    sql`select start_date::text as start from project where id = ${projectId}`,
+  );
+  const dates = forecastSchedule(
+    t.rows,
+    deps.map((d) => ({ predecessor: d.predecessorId, successor: d.successorId, type: d.type, lag: d.lagDays })),
+    { projectStart: p.rows[0]!.start, today, cal: await loadCalendar(tx) },
+  );
+  for (const [id, d] of dates) {
+    await tx.execute(
+      sql`update cpm_result set forecast_start = ${d.start}, forecast_finish = ${d.finish}
+          where task_id = ${id} and (forecast_start is distinct from ${d.start}::date or forecast_finish is distinct from ${d.finish}::date)`,
+    );
+  }
+  return forecastFinish(dates);
 }
 
 /** Recalcula e devolve o cronograma (ordem do caminho crítico vinda do CPM). */
@@ -427,7 +543,7 @@ function assertDuration(kind: "task" | "milestone", duration: number) {
   }
 }
 
-async function getTask(tx: Tx, projectId: string, id: string) {
+export async function getTask(tx: Tx, projectId: string, id: string) {
   const r = await tx.execute<{ id: string; kind: "task" | "milestone" } & Record<string, unknown>>(
     sql`select id, kind from task where id = ${id} and project_id = ${projectId} and archived_at is null for update`,
   );
@@ -445,25 +561,42 @@ async function nextCode(tx: Tx, projectId: string): Promise<string> {
 export function createScheduleTask(db: Db, auth: AuthCtx, projectId: string, input: TraditionalTaskInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
-    await assertPackage(tx, projectId, input.wbsNodeId);
-    assertDuration(input.kind, input.durationDays);
-    await assertPerson(tx, input.responsiblePersonId);
-    const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into task (project_id, wbs_node_id, code, name, kind, status, responsible_person_id, duration_days,
-                            planned_hours, planned_cost, notes, rank)
-          values (${projectId}, ${input.wbsNodeId}, ${await nextCode(tx, projectId)}, ${input.name}, ${input.kind},
-                  'not_started', ${input.responsiblePersonId ?? null}, ${input.durationDays},
-                  ${input.plannedHours ?? null}, ${input.plannedCost ?? null}, ${input.notes ?? null},
-                  ${await rankFor(tx, projectId, input.afterTaskId)})
-          returning id`,
-    );
-    return { taskId: r.rows[0]!.id, schedule: await recomputeAndSelect(tx, projectId) };
+    const taskId = await insertTask(tx, projectId, input);
+    return { taskId, schedule: await recomputeAndSelect(tx, projectId) };
   });
+}
+
+/** Cria a tarefa (quem chama já checou permissão e fase; o CPM roda depois). */
+export async function insertTask(
+  tx: Tx,
+  projectId: string,
+  input: TraditionalTaskInput & { reworkOfTaskId?: string | null | undefined },
+): Promise<string> {
+  await assertPackage(tx, projectId, input.wbsNodeId);
+  assertDuration(input.kind, input.durationDays);
+  await assertPerson(tx, input.responsiblePersonId);
+  const r = await tx.execute<{ id: string } & Record<string, unknown>>(
+    sql`insert into task (project_id, wbs_node_id, code, name, kind, status, responsible_person_id, duration_days,
+                          planned_hours, planned_cost, notes, rank, rework_of_task_id)
+        values (${projectId}, ${input.wbsNodeId}, ${await nextCode(tx, projectId)}, ${input.name}, ${input.kind},
+                'not_started', ${input.responsiblePersonId ?? null}, ${input.durationDays},
+                ${input.plannedHours ?? null}, ${input.plannedCost ?? null}, ${input.notes ?? null},
+                ${await rankFor(tx, projectId, input.afterTaskId)}, ${input.reworkOfTaskId ?? null})
+        returning id`,
+  );
+  return r.rows[0]!.id;
 }
 
 export function updateScheduleTask(db: Db, auth: AuthCtx, projectId: string, id: string, input: TraditionalTaskUpdate) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
+    await patchTask(tx, projectId, id, input);
+    return { taskId: id, schedule: await recomputeAndSelect(tx, projectId) };
+  });
+}
+
+export async function patchTask(tx: Tx, projectId: string, id: string, input: TraditionalTaskUpdate): Promise<void> {
+  {
     const cur = await getTask(tx, projectId, id);
     if (input.wbsNodeId !== undefined) await assertPackage(tx, projectId, input.wbsNodeId);
     if (input.durationDays !== undefined) assertDuration(cur.kind, input.durationDays);
@@ -478,8 +611,7 @@ export function updateScheduleTask(db: Db, auth: AuthCtx, projectId: string, id:
     if (input.plannedCost !== undefined) put("planned_cost", input.plannedCost ?? null);
     if (input.notes !== undefined) put("notes", input.notes ?? null);
     if (set.length) await tx.execute(sql`update task set ${sql.join(set, sql`, `)} where id = ${id}`);
-    return { taskId: id, schedule: await recomputeAndSelect(tx, projectId) };
-  });
+  }
 }
 
 export function moveScheduleTask(db: Db, auth: AuthCtx, projectId: string, id: string, afterTaskId: string | null) {
@@ -511,6 +643,14 @@ export function archiveScheduleTask(db: Db, auth: AuthCtx, projectId: string, id
 export function createDependency(db: Db, auth: AuthCtx, projectId: string, input: DependencyInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
+    const dependencyId = await insertDependency(tx, projectId, input);
+    // TRD-08: o CPM detecta o ciclo e recusa; a transação desfaz o insert.
+    return { dependencyId, schedule: await recomputeAndSelect(tx, projectId) };
+  });
+}
+
+export async function insertDependency(tx: Tx, projectId: string, input: DependencyInput): Promise<string> {
+  {
     if (input.predecessorId === input.successorId) {
       throw new RuleError(422, "TRD-08", "Uma tarefa não pode depender de si mesma.", ["Dependência entre tarefas diferentes"]);
     }
@@ -535,12 +675,11 @@ export function createDependency(db: Db, auth: AuthCtx, projectId: string, input
           values (${input.predecessorId}, ${input.successorId}, ${input.type}, ${input.lagDays})
           returning id`,
     );
-    // TRD-08: o CPM detecta o ciclo e recusa; a transação desfaz o insert.
-    return { dependencyId: r.rows[0]!.id, schedule: await recomputeAndSelect(tx, projectId) };
-  });
+    return r.rows[0]!.id;
+  }
 }
 
-async function getDependency(tx: Tx, projectId: string, id: string) {
+export async function getDependency(tx: Tx, projectId: string, id: string) {
   const r = await tx.execute(
     sql`select d.id from task_dependency d join task s on s.id = d.successor_id
         where d.id = ${id} and s.project_id = ${projectId} and d.archived_at is null for update of d`,
@@ -575,4 +714,4 @@ export function archiveDependency(db: Db, auth: AuthCtx, projectId: string, id: 
   });
 }
 
-export { selectWbs, renumber, siblingRank };
+export { selectWbs, renumber, siblingRank, selectSchedule, loadGraph };

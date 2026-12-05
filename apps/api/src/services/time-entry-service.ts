@@ -7,11 +7,12 @@
 // (422 NUC-07); valor/hora e custo só o PMO vê. Desde a fatia 3 o apontamento
 // tem exatamente um alvo: por ora a tarefa, do mesmo projeto.
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { can, timeEntryInputSchema, type TimeEntryUpdate } from "@sprezza/shared";
+import { can, TASK_STATUS_LABELS, timeEntryInputSchema, type TaskStatus, type TimeEntryUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { person, project, task, timeEntry } from "../db/schema.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { resolveAlert } from "./alert-service.js";
 import { resolveRate } from "./rate-card-service.js";
 import { assertManagesProject } from "./project-service.js";
 
@@ -109,14 +110,33 @@ function assertNotViewer(auth: AuthCtx) {
   }
 }
 
-/** O alvo é uma tarefa ativa do mesmo projeto. */
+/**
+ * O alvo é uma tarefa ativa do mesmo projeto.
+ * TRD-18 (fatia 5a): no Tradicional, só tarefa em andamento recebe horas.
+ */
 async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
-  const r = await tx.execute(
-    sql`select 1 from task where id = ${taskId} and project_id = ${projectId} and archived_at is null`,
+  const r = await tx.execute<{ status: TaskStatus; type: string } & Record<string, unknown>>(
+    sql`select t.status::text as status, p.type::text as type from task t join project p on p.id = t.project_id
+        where t.id = ${taskId} and t.project_id = ${projectId} and t.archived_at is null`,
   );
-  if (!r.rows.length) {
+  const t = r.rows[0];
+  if (!t) {
     throw new RuleError(422, "VALIDATION", "A tarefa não é deste projeto.", ["Tarefa ativa do projeto do apontamento"]);
   }
+  if (t.type === "traditional" && t.status !== "in_progress") {
+    throw new RuleError(422, "TRD-18", "No Tradicional, horas só em tarefa em andamento.", [
+      `Tarefa em andamento (situação atual: ${TASK_STATUS_LABELS[t.status]})`,
+    ]);
+  }
+}
+
+/** TRD-17: apontar horas é atualização da tarefa. */
+async function touchTask(tx: Tx, taskId: string) {
+  await tx.execute(
+    sql`update task set last_progress_on = (select (now() at time zone o.timezone)::date from organization o where o.id = app_org_id())
+        where id = ${taskId}`,
+  );
+  await resolveAlert(tx, "TRD-17", taskId);
 }
 
 /** Permissão antes da validação (NUC-01): o Leitor recebe 403, não 422. */
@@ -139,6 +159,7 @@ export function createTimeEntry(db: Db, auth: AuthCtx, body: unknown) {
         ...priced(input.hours, rate),
       })
       .returning({ id: timeEntry.id });
+    await touchTask(tx, input.taskId);
     return present(auth, await getOne(tx, r!.id));
   });
 }
@@ -157,6 +178,7 @@ export function updateTimeEntry(db: Db, auth: AuthCtx, id: string, input: TimeEn
     if (input.taskId !== undefined && input.taskId !== cur.taskId) {
       await assertTaskOf(tx, cur.projectId!, input.taskId);
       row.taskId = input.taskId;
+      await touchTask(tx, input.taskId);
     }
     if (input.description !== undefined) row.description = input.description ?? null;
     const dateChanged = input.workDate !== undefined && input.workDate !== cur.workDate;

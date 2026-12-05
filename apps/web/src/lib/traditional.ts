@@ -1,6 +1,6 @@
 // Tipos e consultas do projeto Tradicional. Nenhuma regra aqui: o servidor decide; a tela exibe e coleta.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ProjectPhase, WbsKind } from "@sprezza/shared";
+import type { CrStatus, ExpenseCategory, ProjectPhase, RaciLetter, RiskStatus, RiskStrategy, WbsKind } from "@sprezza/shared";
 import { api } from "./api";
 import { useSession } from "./session";
 
@@ -83,6 +83,15 @@ export interface SchedTask {
   lateFinish: string | null;
   totalFloat: number | null;
   isCritical: boolean;
+  actualStart: string | null;
+  actualFinish: string | null;
+  percentComplete: string | null;
+  forecastStart: string | null;
+  forecastFinish: string | null;
+  reworkOfTaskId: string | null;
+  baselined: boolean;
+  corrected: boolean;
+  correctionAuditId: string | null;
 }
 
 export type DepType = "fs" | "ss" | "ff" | "sf";
@@ -100,6 +109,8 @@ export interface Schedule {
   projectFinish: string | null;
   projectDuration: number;
   criticalPath: string[];
+  forecastFinish: string | null;
+  baselined: boolean;
   tasks: SchedTask[];
   dependencies: SchedDep[];
 }
@@ -115,6 +126,188 @@ export function useWbs(id: string) {
 }
 export function useSchedule(id: string) {
   return useQuery({ queryKey: ["schedule", id], queryFn: () => api<Schedule>("GET", `/api/projects/${id}/schedule`), retry: false });
+}
+
+// ---------- Tradicional II (fatia 5a) ----------
+
+export interface Risk {
+  id: string;
+  code: string;
+  title: string;
+  description: string | null;
+  category: string | null;
+  probability: number;
+  impact: number;
+  score: number;
+  strategy: RiskStrategy | null;
+  responsePlan: string | null;
+  trigger: string | null;
+  ownerPersonId: string | null;
+  ownerName: string | null;
+  dueDate: string | null;
+  status: RiskStatus;
+  critical: boolean;
+}
+export interface RisksData {
+  risks: Risk[];
+  lastReview: { reviewedAt: string; reviewedByName: string | null } | null;
+  reviewNeeded: boolean;
+}
+
+export interface RaciData {
+  deliverables: { id: string; code: string; name: string; cells: { personId: string; letter: RaciLetter }[] }[];
+  people: { id: string; name: string }[];
+}
+
+export interface BaselineItem {
+  taskId: string | null;
+  wbsNodeId: string | null;
+  code: string;
+  name: string;
+  plannedStart: string | null;
+  plannedFinish: string | null;
+  plannedHours: string | null;
+  plannedCost: string | null;
+}
+export interface BaselineVersion {
+  id: string;
+  version: number;
+  approvedAt: string;
+  approvedByName: string | null;
+  changeRequestId: string | null;
+  changeRequestCode: string | null;
+  bac: string;
+  plannedFinish: string | null;
+  items: BaselineItem[];
+}
+export interface BaselineData {
+  versions: BaselineVersion[];
+  missing: { code: "TRD-02" | "TRD-03"; items: string[] }[];
+  canApprove: boolean;
+}
+
+export type CrOp =
+  | { op: "update_task"; taskId: string; name?: string; durationDays?: number; plannedHours?: number | null; plannedCost?: number | null; responsiblePersonId?: string | null }
+  | {
+      op: "create_task";
+      wbsNodeId: string;
+      name: string;
+      kind?: "task" | "milestone";
+      durationDays: number;
+      plannedHours?: number | null;
+      plannedCost?: number | null;
+      responsiblePersonId?: string | null;
+      reworkOfTaskId?: string | null;
+    }
+  | { op: "cancel_task"; taskId: string }
+  | { op: "add_dependency"; predecessorId: string; successorId: string; type: DepType; lagDays: number }
+  | { op: "remove_dependency"; dependencyId: string }
+  | {
+      op: "create_wbs_node";
+      kind: WbsKind;
+      parentId: string | null;
+      name: string;
+      responsiblePersonId?: string | null;
+      acceptanceCriteria?: string | null;
+      dictionary?: string | null;
+    }
+  | {
+      op: "update_wbs_node";
+      wbsNodeId: string;
+      name?: string;
+      responsiblePersonId?: string | null;
+      acceptanceCriteria?: string | null;
+      dictionary?: string | null;
+    };
+
+export interface ChangeRequest {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  justification: string;
+  alternatives: string | null;
+  status: CrStatus;
+  impactDays: number;
+  impactCost: string;
+  operations: CrOp[];
+  requestedByName: string | null;
+  submittedAt: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  baselineVersion: number | null;
+  needsSponsor: boolean;
+  canDecide: boolean;
+}
+
+export interface EvmData {
+  statusDate: string;
+  baselineVersion: number;
+  bac: number;
+  pv: number;
+  ev: number;
+  ac: number;
+  sv: number;
+  cv: number;
+  spi: number | null;
+  cpi: number | null;
+  eacCpi: number | null;
+  eacAdditive: number;
+  eacComposite: number | null;
+  etc: number | null;
+  vac: number | null;
+  tcpi: number | null;
+  baselineFinish: string | null;
+  forecastFinish: string | null;
+}
+export type EvmResponse = EvmData | { baselineVersion: null };
+
+export interface EvmSnapshot {
+  weekStart: string;
+  pv: number;
+  ev: number;
+  ac: number;
+  spi: number | null;
+  cpi: number | null;
+  late: boolean;
+}
+export interface SnapshotsData {
+  snapshots: EvmSnapshot[];
+  pvCurve: { weekStart: string; pvCumulative: number }[];
+  baselineVersion: number | null;
+}
+
+export interface Expense {
+  id: string;
+  spentOn: string;
+  amount: string;
+  category: ExpenseCategory;
+  description: string;
+  wbsNodeId: string | null;
+  wbsCode: string | null;
+}
+
+export function useRisks(id: string) {
+  return useQuery({ queryKey: ["risks", id], queryFn: () => api<RisksData>("GET", `/api/projects/${id}/risks`), retry: false });
+}
+export function useRaci(id: string) {
+  return useQuery({ queryKey: ["raci", id], queryFn: () => api<RaciData>("GET", `/api/projects/${id}/raci`), retry: false });
+}
+export function useBaseline(id: string) {
+  return useQuery({ queryKey: ["baseline", id], queryFn: () => api<BaselineData>("GET", `/api/projects/${id}/baseline`), retry: false });
+}
+export function useChangeRequests(id: string) {
+  return useQuery({ queryKey: ["crs", id], queryFn: () => api<ChangeRequest[]>("GET", `/api/projects/${id}/change-requests`), retry: false });
+}
+export function useEvm(id: string) {
+  return useQuery({ queryKey: ["evm", id], queryFn: () => api<EvmResponse>("GET", `/api/projects/${id}/evm`), retry: false });
+}
+export function useEvmSnapshots(id: string) {
+  return useQuery({ queryKey: ["evm-snapshots", id], queryFn: () => api<SnapshotsData>("GET", `/api/projects/${id}/evm/snapshots`), retry: false });
+}
+export function useExpenses(id: string) {
+  return useQuery({ queryKey: ["expenses", id], queryFn: () => api<Expense[]>("GET", `/api/projects/${id}/expenses`), retry: false });
 }
 
 /**
@@ -133,7 +326,10 @@ export function useCanEditPlan(projectId: string): boolean {
 export function useRefreshTrad(id: string) {
   const qc = useQueryClient();
   return () => {
-    for (const k of ["projects", "charter", "wbs", "schedule"]) void qc.invalidateQueries({ queryKey: k === "projects" ? ["projects"] : [k, id] });
+    void qc.invalidateQueries({ queryKey: ["projects"] });
+    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses"]) {
+      void qc.invalidateQueries({ queryKey: [k, id] });
+    }
     void qc.invalidateQueries({ queryKey: ["alerts"] });
   };
 }

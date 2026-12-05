@@ -4,7 +4,8 @@
 import { sql } from "drizzle-orm";
 import { CORRECTION_REASON_MIN, type RuleWarning } from "@sprezza/shared";
 import { evaluateOverload } from "./allocation-service.js";
-import { recomputeCpm } from "./schedule-service.js";
+import { recomputeCpm, recomputeForecast } from "./schedule-service.js";
+import { orgToday } from "./simple-rules-service.js";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
@@ -30,6 +31,18 @@ export const CORRECTABLE: Record<string, Correctable> = {
   holiday: { data: ["date", "name"], state: [] },
   absence: { data: ["start_date", "end_date", "reason"], state: [] },
   rate_card: { data: ["hourly_rate", "valid_from", "valid_to"], state: [] },
+  // Fatia 5a (COR-04): só dados da tarefa. Planejados mudam por CR (TRD-05);
+  // % e status são estado (TRD-09/11).
+  task: {
+    data: ["name", "responsible_person_id", "notes", "actual_start", "actual_finish"],
+    state: ["status", "percent_complete", "kind", "wbs_node_id", "rework_of_task_id", "simple_status_id", "last_progress_on"],
+  },
+};
+
+/** Campos do plano: depois da baseline só mudam por change request (TRD-05). */
+const PLANNED: Record<string, readonly string[]> = {
+  task: ["planned_start", "planned_finish", "planned_hours", "planned_cost", "duration_days"],
+  project: ["start_date"],
 };
 
 /** Colunas de controle: arquivar é mudança de estado; o resto é do sistema. */
@@ -66,6 +79,15 @@ export async function correctRecord(
       "Para mudar estado, use a ação própria do método",
     ]);
   }
+  if (input.entityType === "task") {
+    const planned = fields.filter((f) => PLANNED.task!.includes(f));
+    if (planned.length) {
+      throw new RuleError(422, "TRD-05", "Escopo, datas e custo planejados mudam pela change request, não por correção.", [
+        `Remover da correção: ${planned.join(", ")}`,
+        "Change request aprovada",
+      ]);
+    }
+  }
   const unknown = fields.filter((f) => !spec.data.includes(f));
   if (unknown.length) {
     throw new RuleError(422, "VALIDATION", "Campos que não existem ou não aceitam correção.", unknown);
@@ -97,6 +119,15 @@ export async function correctRecord(
         ]);
       }
     }
+    // TRD-05: com baseline, o início do Tradicional (que move todas as datas planejadas) só muda por CR.
+    if (predictive && fields.some((f) => PLANNED.project!.includes(f))) {
+      const b = await tx.execute(sql`select 1 from baseline where project_id = ${input.entityId} limit 1`);
+      if (b.rows.length) {
+        throw new RuleError(422, "TRD-05", "Com a baseline aprovada, o início do projeto só muda por change request.", [
+          "Remover da correção: start_date",
+        ]);
+      }
+    }
     if (!cur.rows[0].changed) {
       throw new RuleError(422, "COR-02", "Nada a corrigir: os valores informados são iguais aos atuais.", [
         "Ao menos um campo com valor diferente do atual",
@@ -111,6 +142,25 @@ export async function correctRecord(
     );
     await setAuditTag(tx, null, null);
     if (!r.rowCount) throw notFound("Registro");
+    if (input.entityType === "task" && (fields.includes("actual_start") || fields.includes("actual_finish"))) {
+      // TRD-09 continua valendo sobre os dados corrigidos.
+      const t = await tx.execute<{ ok: boolean } & Record<string, unknown>>(
+        sql`select (coalesce(percent_complete, 0) = 0 or actual_start is not null)
+                 and (actual_finish is null or (actual_start is not null and actual_finish >= actual_start))
+                 and ((status = 'completed') = (actual_finish is not null) or status = 'cancelled')
+                 and (status <> 'not_started' or actual_start is null)
+                 and greatest(actual_start, actual_finish) is not distinct from least(greatest(actual_start, actual_finish),
+                       (select (now() at time zone o.timezone)::date from organization o where o.id = app_org_id())) as ok,
+                 project_id as "projectId"
+            from task where id = ${input.entityId}`,
+      );
+      if (!t.rows[0]?.ok) {
+        throw new RuleError(422, "TRD-09", "A correção deixaria as datas reais incoerentes com o avanço.", [
+          "Início real quando há avanço (e só em tarefa iniciada); término real só em tarefa concluída e depois do início; datas reais até hoje",
+        ]);
+      }
+      await recomputeForecast(tx, t.rows[0].projectId as string, await orgToday(tx));
+    }
     // Corrigir % ou período de alocação reavalia a sobrecarga (NUC-06).
     // TRD-07: corrigir o início do Tradicional recalcula o cronograma.
     if (predictive && fields.includes("start_date")) await recomputeCpm(tx, input.entityId);
