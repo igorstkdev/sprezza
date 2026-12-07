@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **5b — Tradicional II** (aceite, G3, issues, lições, termo, G4: TRD-10, 13, 14, 15), ainda não iniciada
-- Última sessão: 05/12/2026 — fatia 5a (baseline, CR, avanço, EVM) concluída
+- Fatia em andamento: **6 — Scrum**, ainda não iniciada
+- Última sessão: 07/12/2026 — fatia 5b (aceite, G3, issues, lições, termo, G4) concluída; há 4 perguntas abertas para o Igor
 
 ## Fatias
 
@@ -16,7 +16,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 3 | Projeto Simples | Concluída | SIM-01, 02, 03, 04 | 42 testes novos (88 no total + 4 `test.todo`; SIM-05 transferida para a fatia 4) + 2 fluxos e2e (7 no total). Ver pendências da fatia 3 |
 | 4 | Tradicional I (TAP, EAP, CPM) | Concluída | TRD-01, 07, 08 · SIM-05 · USR-06 (Gerente/Patrocinador) | 124 testes (+ 3 `test.todo`), gabaritos G1/G1.1/G1.2/G2 exatos + e2e `slice4.spec.ts` (10 fluxos no total). Ver pendências da fatia 4 |
 | 5a | Tradicional II (baseline, CR, avanço, EVM) | Concluída | TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18 · COR-04 | 158 testes (+ 2 `test.todo`), G3 exato + e2e `slice5.spec.ts` (16 fluxos no total). Ver pendências da fatia 5a |
-| 5b | Tradicional II (aceite, G3, G4, encerramento) | Não iniciada | TRD-10, 13, 14, 15 | |
+| 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 174 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
 | 6 | Scrum | Não iniciada | — | |
 | 7 | Híbrido | Não iniciada | — | |
 | 8 | Ferramentas de gestão | Não iniciada | — | |
@@ -174,6 +174,41 @@ Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
 - RACI e riscos editáveis em qualquer fase; o RACI não entra na baseline.
 - TRD-18 só no Tradicional; editar horas/data de apontamento de tarefa já concluída continua permitido.
 
+## Fatia 5b — o que foi feito
+
+- **Banco:** `0012` (Drizzle) cria `issue`, `lesson_learned`, `closure_term` e os enums `issue_kind`, `issue_priority`, `issue_status` (com `transferred`). `risk_status` ganha `transferred`, e `risk` ganha `transferred_to`. `wbs_node` ganha `cancelled_at` e `cancelled_by_cr_id`. Checks: transferido exige destino; aceite e cancelamento só em entrega e nunca os dois juntos. A `0013` aplica `apply_business_table` nas três tabelas novas e cria o trigger `wbs_node_closure_final`, que impede desfazer aceite ou cancelamento. Os checks comparam `status::text`, porque o valor novo do enum não pode ser usado na mesma transação.
+- **Serviços:**
+  - `closing-service`: aceite da entrega (TRD-10), `passG3` (TRD-14), `passG4` (TRD-15: reavalia a NUC-06 e resolve os alertas do projeto) e termo de encerramento (rascunho e aprovação).
+  - `issue-service`: issues (TRD-13) e lições aprendidas.
+  - `advancePhase` agora faz o G3 e o G4.
+  - CR: operação `cancel_deliverable` e regra de que o aceite é final. CR só na Execução.
+  - A baseline nova deixa de fora a entrega cancelada e o que está abaixo dela.
+  - `GET /wbs` traz o estado da entrega, quem tem o "A" do RACI e `packageCompleted`.
+  - No Encerramento, avanço e horas são recusados (despesas já eram só na Execução).
+  - Risco ganhou `transferredTo`.
+- **Rotas** em `routes/traditional-closing.ts`: `/wbs/:nodeId/accept`, `/issues`, `/lessons` e `/closure-term` (+ `/approve`).
+- **Testes:** `TRD.closing.rules.test.ts` (16). Os cenários do Tradicional foram para `test/trd-fixtures.ts`, que a 5a também usa. Total: 174 + 2 `test.todo`.
+- **Web:**
+  - EAP: estado da entrega (aberta, aceita por quem e quando, cancelada pela CR), botão "Registrar aceite" para o "A" e selo "Concluído" no pacote.
+  - Abas novas: Issues (`IssuesTab`), Lições (`LessonsTab`) e Encerramento (`ClosureTab`, com o checklist do G4 vindo do servidor e o termo).
+  - Riscos ganharam o status Transferido. A CR ganhou a operação "Cancelar entrega". O botão do cabeçalho mostra "Encerrar projeto" no Encerramento.
+  - Capturas nos dois temas em `docs/design/capturas-fatia5b/`.
+- **e2e** `e2e/slice5b.spec.ts` (4 testes): G3 recusado (TRD-14) → CR cancela a entrega 2 → aceite recusado com tarefa aberta (TRD-10) e registrado pela patrocinadora → Encerramento → issue crítica sem prazo recusada (TRD-13) → encerrar sem lição recusado (TRD-15) → lição, termo aprovado → Encerrado. O `slice5.spec.ts` foi ajustado à nova mensagem do TRD-14.
+- **Revisão do spec-reviewer (07/12/2026):** TRD-10, 13, 14 e 15 estão OK, sem achado de gravidade alta. Corrigido:
+  - o trigger do aceite final passou a proteger também `accepted_by`, `archived_at` e `cancelled_by_cr_id`;
+  - o termo aprovado ficou imutável no banco (`closure_term_approved_final`);
+  - testes novos: issue resolvida bloqueia o G4, o G4 resolve os alertas, CR sobre entrega cancelada é recusada e os dois triggers.
+  Os achados que dependem de regra viraram perguntas abaixo.
+
+Escolhas de implementação da fatia 5b (sem regra nova, para revisão):
+- A tabela `gate` do modelo não foi criada: a fase do projeto e a auditoria `state_change` registram os gates. A evidência por documento fica para a fatia 8.
+- Entrega sem nenhuma tarefa pode ser aceita. O "A" aceita qualquer que seja o perfil global, como na aprovação do TAP. O aceite é `method_action`, e os gates G3 e G4 são `state_change`.
+- "Aceite é final" na CR: a CR é recusada (422 VALIDATION) quando cria, edita ou cancela tarefa, pacote ou dependência (do lado da sucessora) de uma entrega aceita ou cancelada.
+- Risco transferido, como o fechado, fica fora da TRD-12.
+- O termo só é redigido e aprovado no Encerramento. A ordem do checklist do G4 é: lição, riscos, issues, termo.
+- Lição: código LIC-nnn; a fase padrão é a fase atual; excluir é arquivar, e lição arquivada não conta para o G4. Issue: código ISS-nnn, com vínculo opcional a risco ou tarefa do projeto.
+- Os snapshots de EVM continuam no Encerramento e param quando o projeto é encerrado.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -234,6 +269,13 @@ Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
 | 05/12/2026 | PV linear por dia útil da tarefa, somado por semana; marco PV 0; BAC = soma do custo planejado das tarefas da baseline |
 | 05/12/2026 | TRD-17: atualização = lançar % ou data real, ou apontar horas; limite em dias úteis; alerta ao responsável (ou Gerente), resolvido na próxima atualização |
 | 05/12/2026 | Despesas: Gerente e PMO lançam, só na Execução; anexo na fatia 8 |
+| 07/12/2026 | TRD-10: pacote concluído é derivado (todas as tarefas concluídas ou canceladas + aceite da entrega); não há ação "concluir pacote"; o aceite é recusado com TRD-10 listando as tarefas abertas |
+| 07/12/2026 | TRD-14: entrega cancelada pela operação `cancel_deliverable` da CR, que cancela as tarefas abertas e grava a CR na entrega; a entrega sai da baseline nova |
+| 07/12/2026 | TRD-15: status novo "transferido" em risco e issue, com destino obrigatório |
+| 07/12/2026 | Termo de encerramento: Gerente e PMO redigem (resumo e resultados × objetivos obrigatórios); só o patrocinador aprova; aprovado fica somente leitura; Gerente/PMO encerram o projeto (G4) |
+| 07/12/2026 | Issues e lições: membros (não Leitor) e PMO registram e editam, em qualquer fase |
+| 07/12/2026 | Encerramento: avanço, horas, despesas e CR recusados; governança (riscos, issues, lições, termo, RACI) segue; depois do G4 fase e situação ficam "encerrado" |
+| 07/12/2026 | Aceite de entrega é final: CR não mexe em entrega aceita nem a cancela |
 | 07/12/2026 | TRD-06: o limite vale por CR, sobre o impacto dela recalculado na aprovação; CRs pequenas não são somadas (dividir um impacto grande em várias CRs fica como está) |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
@@ -270,7 +312,13 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-Nenhuma. As 2 perguntas da fatia 2 foram respondidas em 03/12/2026 (tabela de decisões acima).
+Fatia 5b (07/12/2026), achados do spec-reviewer que a spec não cobre:
+1. Uma CR submetida e ainda não decidida bloqueia o G3? Hoje o G3 passa e, no Encerramento, a CR só pode ser rejeitada.
+2. O G2 ou o G3 exige ao menos uma entrega na EAP? Hoje um projeto sem entregas passa no G3.
+3. Depois do G4 (projeto encerrado), issues e lições continuam editáveis? Hoje sim ("em qualquer fase").
+4. Um "A" do RACI ou um patrocinador com perfil global Leitor registra aceite e aprova o termo? Hoje sim, como na aprovação do TAP (escolha da fatia 4), mas isso contraria "Leitor só consulta" (§2.6).
+
+As perguntas das fatias 1 e 2 foram respondidas em 03/12/2026 (tabela de decisões acima).
 
 ### Revisão do spec-reviewer (03/12/2026)
 
@@ -312,6 +360,11 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 5b:
+  - Perguntas abertas acima (CR pendente no G3, G3 sem entregas, governança depois do G4, Leitor como "A" ou patrocinador).
+  - A tabela `gate` e a evidência por documento dos gates ficam para a fatia 8, junto de FER-01/02/07 (risco ocorrido → issue, sugestão de Ishikawa, lições sugeridas em projeto novo).
+  - Na EAP, as somas de horas e custo ainda incluem as tarefas canceladas (comportamento da fatia 4).
+  - O diálogo "Cancelar entrega" da CR não tem e2e nem captura; o e2e cria essa CR pela API.
 - Fatia 5a:
   - Perguntas ao Igor: editar horas de apontamento de tarefa já concluída muda o AC retroativamente (hoje permitido); semanas de snapshot gravadas com atraso usam o EV do dia da gravação (decisão de 05/12, reconstruir pela auditoria seria a alternativa).
   - Calendário/feriado alterado depois da baseline muda as datas planejadas no próximo recálculo do CPM (CR aprovada) e o PV corrente usa o calendário vivo, enquanto `baseline_pv` ficou gravado.

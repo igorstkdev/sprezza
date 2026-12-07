@@ -103,7 +103,16 @@ export async function createBaselineVersion(
                                   'wbsNodeId', t.wbs_node_id, 'responsiblePersonId', t.responsible_person_id)
         from task t where t.project_id = ${projectId} and t.archived_at is null and t.status <> 'cancelled'`,
   );
-  for (const n of await selectWbs(tx, projectId)) {
+  // TRD-14 (fatia 5b): entrega cancelada por CR e o que está abaixo dela saem da baseline nova.
+  // As tarefas já concluídas dessa entrega continuam nos itens de tarefa acima (o EV delas não some);
+  // as abertas foram canceladas pela operação e já ficaram de fora.
+  const nodes = await selectWbs(tx, projectId);
+  const dropped = new Set<string>();
+  for (const n of nodes) {
+    if (n.deliverableStatus === "cancelled" || (n.parentId && dropped.has(n.parentId))) dropped.add(n.id);
+  }
+  for (const n of nodes) {
+    if (dropped.has(n.id)) continue;
     const dates = await tx.execute<{ s: string | null; f: string | null } & Record<string, unknown>>(
       sql`with recursive sub as (select id from wbs_node where id = ${n.id}
                                  union all select w.id from wbs_node w join sub on w.parent_id = sub.id where w.archived_at is null)

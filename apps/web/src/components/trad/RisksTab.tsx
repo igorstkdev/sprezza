@@ -142,6 +142,7 @@ function RiskDialog({ projectId, risk, onClose, onSaved }: { projectId: string; 
     ownerPersonId: risk?.ownerPersonId ?? "",
     dueDate: risk?.dueDate ?? "",
     status: risk?.status ?? "identified",
+    transferredTo: risk?.transferredTo ?? "",
   });
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -160,6 +161,7 @@ function RiskDialog({ projectId, risk, onClose, onSaved }: { projectId: string; 
       ownerPersonId: f.ownerPersonId || null,
       dueDate: f.dueDate || null,
       status: f.status,
+      transferredTo: f.status === "transferred" ? f.transferredTo || null : null,
     };
     try {
       if (risk) await api("PATCH", `/api/projects/${projectId}/risks/${risk.id}`, body);
@@ -190,6 +192,7 @@ function RiskDialog({ projectId, risk, onClose, onSaved }: { projectId: string; 
           />
           <SelectField label={t.trad.risks.status} value={f.status} onChange={set("status")} options={RISK_STATUSES.map((s) => ({ value: s, label: RISK_STATUS_LABELS[s] }))} />
         </div>
+        {f.status === "transferred" && <TextField label={t.trad.risks.transferredTo} value={f.transferredTo} onChange={set("transferredTo")} required />}
         <TextAreaField label={t.trad.risks.responsePlan} value={f.responsePlan} onChange={set("responsePlan")} />
         <TextField label={t.trad.risks.trigger} value={f.trigger} onChange={set("trigger")} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

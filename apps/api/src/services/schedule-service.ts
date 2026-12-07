@@ -87,24 +87,47 @@ export interface WbsNodeDto {
   plannedHours: string;
   plannedCost: string;
   taskCount: number;
+  /** Fatia 5b — entrega: aberta, aceita (TRD-10) ou cancelada por CR (TRD-14); null nos outros tipos. */
+  deliverableStatus: "open" | "accepted" | "cancelled" | null;
+  acceptedAt: string | null;
+  acceptedByName: string | null;
+  cancelledAt: string | null;
+  cancelledByCrCode: string | null;
+  /** Quem tem o "A" do RACI na entrega (registra o aceite). */
+  accountablePersonId: string | null;
+  accountableName: string | null;
+  /** TRD-10 (derivado, decisão do Igor 07/12/2026): pacote concluído = tarefas concluídas/canceladas + entrega aceita. */
+  packageCompleted: boolean | null;
 }
 
 /** Nós em pré-ordem (pai antes dos filhos, irmãos pelo rank) com as somas das tarefas. */
 async function selectWbs(tx: Tx, projectId: string): Promise<WbsNodeDto[]> {
-  const r = await tx.execute<Omit<WbsNodeDto, "plannedHours" | "plannedCost" | "taskCount"> & {
-    hours: string; cost: string; n: number;
+  const r = await tx.execute<Omit<WbsNodeDto, "plannedHours" | "plannedCost" | "taskCount" | "packageCompleted"> & {
+    hours: string; cost: string; n: number; open: number;
   } & Record<string, unknown>>(
     sql`select w.id, w.parent_id as "parentId", w.kind, w.code, w.name, w.rank,
           w.responsible_person_id as "responsiblePersonId", pe.name as "responsibleName",
           w.acceptance_criteria as "acceptanceCriteria", w.dictionary,
-          coalesce(t.hours, 0)::text as hours, coalesce(t.cost, 0)::text as cost, coalesce(t.n, 0)::int as n
+          coalesce(t.hours, 0)::text as hours, coalesce(t.cost, 0)::text as cost, coalesce(t.n, 0)::int as n,
+          coalesce(t.open, 0)::int as open,
+          case when w.kind <> 'deliverable' then null when w.accepted_at is not null then 'accepted'
+               when w.cancelled_at is not null then 'cancelled' else 'open' end as "deliverableStatus",
+          to_json(w.accepted_at) #>> '{}' as "acceptedAt", ap.name as "acceptedByName",
+          to_json(w.cancelled_at) #>> '{}' as "cancelledAt", cr.code as "cancelledByCrCode",
+          ra.person_id as "accountablePersonId", rp.name as "accountableName"
         from wbs_node w
         left join person pe on pe.id = w.responsible_person_id
-        left join (select wbs_node_id, sum(planned_hours) as hours, sum(planned_cost) as cost, count(*) as n
+        left join app_user au on au.id = w.accepted_by left join person ap on ap.id = au.person_id
+        left join change_request cr on cr.id = w.cancelled_by_cr_id
+        left join raci_assignment ra on ra.wbs_node_id = w.id and ra.letter = 'a' and ra.archived_at is null
+        left join person rp on rp.id = ra.person_id
+        left join (select wbs_node_id, sum(planned_hours) as hours, sum(planned_cost) as cost, count(*) as n,
+                          count(*) filter (where status not in ('completed', 'cancelled')) as open
                      from task where project_id = ${projectId} and archived_at is null group by wbs_node_id) t
                on t.wbs_node_id = w.id
         where w.project_id = ${projectId} and w.archived_at is null`,
   );
+  const byId = new Map(r.rows.map((n) => [n.id, n]));
   const children = new Map<string | null, typeof r.rows>();
   for (const n of r.rows) {
     const list = children.get(n.parentId) ?? [];
@@ -124,8 +147,12 @@ async function selectWbs(tx: Tx, projectId: string): Promise<WbsNodeDto[]> {
       const nh = cents(node.hours) + sub.h;
       const nc = cents(node.cost) + sub.c;
       const nn = node.n + sub.n;
-      const { hours: _h, cost: _c, n: _n, ...rest } = node;
-      out[idx] = { ...rest, plannedHours: (nh / 100).toFixed(2), plannedCost: (nc / 100).toFixed(2), taskCount: nn };
+      const { hours: _h, cost: _c, n: _n, open, ...rest } = node;
+      const packageCompleted =
+        node.kind === "work_package" ? open === 0 && byId.get(node.parentId ?? "")?.deliverableStatus === "accepted" : null;
+      out[idx] = {
+        ...rest, plannedHours: (nh / 100).toFixed(2), plannedCost: (nc / 100).toFixed(2), taskCount: nn, packageCompleted,
+      };
       h += nh; c += nc; n += nn;
     }
     return { h, c, n };
@@ -679,12 +706,13 @@ export async function insertDependency(tx: Tx, projectId: string, input: Depende
   }
 }
 
-export async function getDependency(tx: Tx, projectId: string, id: string) {
-  const r = await tx.execute(
-    sql`select d.id from task_dependency d join task s on s.id = d.successor_id
+export async function getDependency(tx: Tx, projectId: string, id: string): Promise<{ id: string; successorId: string }> {
+  const r = await tx.execute<{ id: string; successorId: string } & Record<string, unknown>>(
+    sql`select d.id, d.successor_id as "successorId" from task_dependency d join task s on s.id = d.successor_id
         where d.id = ${id} and s.project_id = ${projectId} and d.archived_at is null for update of d`,
   );
   if (!r.rows[0]) throw notFound("Dependência");
+  return r.rows[0];
 }
 
 export function updateDependency(

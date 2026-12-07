@@ -1,6 +1,6 @@
 // Tipos e consultas do projeto Tradicional. Nenhuma regra aqui: o servidor decide; a tela exibe e coleta.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CrStatus, ExpenseCategory, ProjectPhase, RaciLetter, RiskStatus, RiskStrategy, WbsKind } from "@sprezza/shared";
+import type { CrStatus, IssueKind, IssuePriority, IssueStatus, ExpenseCategory, ProjectPhase, RaciLetter, RiskStatus, RiskStrategy, WbsKind } from "@sprezza/shared";
 import { api } from "./api";
 import { useSession } from "./session";
 
@@ -59,6 +59,14 @@ export interface WbsNode {
   plannedHours: string;
   plannedCost: string;
   taskCount: number;
+  deliverableStatus: "open" | "accepted" | "cancelled" | null;
+  acceptedAt: string | null;
+  acceptedByName: string | null;
+  cancelledAt: string | null;
+  cancelledByCrCode: string | null;
+  accountablePersonId: string | null;
+  accountableName: string | null;
+  packageCompleted: boolean | null;
 }
 
 export interface SchedTask {
@@ -146,6 +154,7 @@ export interface Risk {
   ownerName: string | null;
   dueDate: string | null;
   status: RiskStatus;
+  transferredTo: string | null;
   critical: boolean;
 }
 export interface RisksData {
@@ -200,6 +209,7 @@ export type CrOp =
       reworkOfTaskId?: string | null;
     }
   | { op: "cancel_task"; taskId: string }
+  | { op: "cancel_deliverable"; wbsNodeId: string }
   | { op: "add_dependency"; predecessorId: string; successorId: string; type: DepType; lagDays: number }
   | { op: "remove_dependency"; dependencyId: string }
   | {
@@ -310,6 +320,55 @@ export function useExpenses(id: string) {
   return useQuery({ queryKey: ["expenses", id], queryFn: () => api<Expense[]>("GET", `/api/projects/${id}/expenses`), retry: false });
 }
 
+export interface Issue {
+  id: string;
+  code: string;
+  kind: IssueKind;
+  title: string;
+  description: string | null;
+  priority: IssuePriority;
+  status: IssueStatus;
+  ownerPersonId: string | null;
+  ownerName: string | null;
+  dueDate: string | null;
+  impact: string | null;
+  resolution: string | null;
+  category: string | null;
+  riskId: string | null;
+  riskCode: string | null;
+  taskId: string | null;
+  taskCode: string | null;
+  transferredTo: string | null;
+}
+export interface Lesson {
+  id: string;
+  code: string;
+  situation: string;
+  impact: string;
+  recommendation: string;
+  category: string | null;
+  phase: string | null;
+  tags: string[];
+  createdByName: string | null;
+  createdAt: string;
+}
+export interface ClosureData {
+  term: { summary: string | null; resultsVsObjectives: string | null; approvedAt: string | null; approvedByName: string | null };
+  termMissing: string[];
+  missing: string[];
+  canEdit: boolean;
+  canApprove: boolean;
+}
+export function useIssues(id: string) {
+  return useQuery({ queryKey: ["issues", id], queryFn: () => api<Issue[]>("GET", `/api/projects/${id}/issues`), retry: false });
+}
+export function useLessons(id: string) {
+  return useQuery({ queryKey: ["lessons", id], queryFn: () => api<Lesson[]>("GET", `/api/projects/${id}/lessons`), retry: false });
+}
+export function useClosure(id: string) {
+  return useQuery({ queryKey: ["closure", id], queryFn: () => api<ClosureData>("GET", `/api/projects/${id}/closure-term`), retry: false });
+}
+
 /**
  * Só decide se os botões de edição da EAP e do cronograma aparecem (PMO ou Gerente do projeto).
  * Quem recusa uma escrita indevida é o servidor; aqui é apenas conforto de leitura.
@@ -327,7 +386,7 @@ export function useRefreshTrad(id: string) {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
-    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses"]) {
+    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure"]) {
       void qc.invalidateQueries({ queryKey: [k, id] });
     }
     void qc.invalidateQueries({ queryKey: ["alerts"] });

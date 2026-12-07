@@ -137,7 +137,8 @@ export const RISK_STRATEGY_LABELS: Record<RiskStrategy, string> = {
   accept: "Aceitar",
   exploit: "Explorar",
 };
-export const RISK_STATUSES = ["identified", "analyzing", "planned", "monitoring", "occurred", "closed"] as const;
+/** `transferred` (fatia 5b, decisão do Igor 07/12/2026): conta como encerrado no G4 (TRD-15). */
+export const RISK_STATUSES = ["identified", "analyzing", "planned", "monitoring", "occurred", "closed", "transferred"] as const;
 export type RiskStatus = (typeof RISK_STATUSES)[number];
 export const RISK_STATUS_LABELS: Record<RiskStatus, string> = {
   identified: "Identificado",
@@ -146,7 +147,33 @@ export const RISK_STATUS_LABELS: Record<RiskStatus, string> = {
   monitoring: "Monitorando",
   occurred: "Ocorrido",
   closed: "Fechado",
+  transferred: "Transferido",
 };
+
+// ---------- Tradicional II (fatia 5b) ----------
+export const ISSUE_KINDS = ["issue", "impediment"] as const;
+export type IssueKind = (typeof ISSUE_KINDS)[number];
+export const ISSUE_KIND_LABELS: Record<IssueKind, string> = { issue: "Issue", impediment: "Impedimento" };
+export const ISSUE_PRIORITIES = ["low", "medium", "high", "critical"] as const;
+export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+export const ISSUE_PRIORITY_LABELS: Record<IssuePriority, string> = {
+  low: "Baixa",
+  medium: "Média",
+  high: "Alta",
+  critical: "Crítica",
+};
+export const ISSUE_STATUSES = ["open", "in_progress", "resolved", "closed", "transferred"] as const;
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+export const ISSUE_STATUS_LABELS: Record<IssueStatus, string> = {
+  open: "Aberta",
+  in_progress: "Em andamento",
+  resolved: "Resolvida",
+  closed: "Fechada",
+  transferred: "Transferida",
+};
+/** Situações que contam como "fechado ou transferido" no G4 (TRD-15). */
+export const RISK_FINAL_STATUSES: readonly RiskStatus[] = ["closed", "transferred"];
+export const ISSUE_FINAL_STATUSES: readonly IssueStatus[] = ["closed", "transferred"];
 export const RACI_LETTERS = ["r", "a", "c", "i"] as const;
 export type RaciLetter = (typeof RACI_LETTERS)[number];
 export const EXPENSE_CATEGORIES = ["capex", "opex"] as const;

@@ -17,8 +17,14 @@
 //   - o patrocinador também aprova CR abaixo do limite;
 //   - aprovar e rejeitar exigem nota de decisão e são `method_action` auditadas;
 //   - CR só existe depois da baseline v1; o registro de Decisão (FER-04) vem na fatia 8.
+//
+// Fatia 5b (decisões do Igor, 07/12/2026):
+//   - operação cancel_deliverable (TRD-14): cancela as tarefas abertas da entrega e
+//     marca a entrega como cancelada por esta CR; ela sai da baseline nova;
+//   - aceite é final: operação que mexe em entrega aceita ou cancelada é recusada;
+//   - CR só na Execução (no Encerramento o plano está fechado).
 import { sql } from "drizzle-orm";
-import type { ChangeRequestInput, ChangeRequestUpdate, CrOperation, CrStatus } from "@sprezza/shared";
+import { PROJECT_PHASE_LABELS, type ChangeRequestInput, type ChangeRequestUpdate, type CrOperation, type CrStatus } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
@@ -65,7 +71,7 @@ export interface ChangeRequestDto {
 // ---------------------------------------------------------------- operações
 
 /** Aplica as operações na transação atual. "new:<i>" aponta o id criado pela operação i. */
-async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]): Promise<void> {
+async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[], crId: string | null): Promise<void> {
   const created = new Map<number, string>();
   const resolve = (ref: string, what: string): string => {
     const m = /^new:(\d+)$/i.exec(ref);
@@ -78,6 +84,7 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]):
     switch (op.op) {
       case "update_task": {
         await assertOpenTask(tx, projectId, op.taskId);
+        await assertDeliverableOpenForTask(tx, op.taskId);
         const { op: _o, taskId, ...rest } = op;
         await patchTask(tx, projectId, taskId, rest);
         break;
@@ -89,6 +96,7 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]):
             throw new RuleError(422, "VALIDATION", "Retrabalho é de uma tarefa concluída.", ["Tarefa concluída como origem do retrabalho"]);
           }
         }
+        await assertDeliverableOpen(tx, projectId, resolve(op.wbsNodeId, "Pacote"));
         created.set(
           i,
           await insertTask(tx, projectId, {
@@ -106,10 +114,29 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]):
       }
       case "cancel_task": {
         await assertOpenTask(tx, projectId, op.taskId);
+        await assertDeliverableOpenForTask(tx, op.taskId);
         await tx.execute(sql`update task set status = 'cancelled' where id = ${op.taskId}`);
         break;
       }
+      case "cancel_deliverable": {
+        const d = await deliverableOf(tx, projectId, op.wbsNodeId);
+        if (!d || d.id !== op.wbsNodeId) {
+          throw new RuleError(422, "VALIDATION", "Só uma entrega da EAP é cancelada por esta operação.", ["Entrega da EAP"]);
+        }
+        assertOpen(d);
+        await tx.execute(
+          sql`update task set status = 'cancelled'
+              where project_id = ${projectId} and archived_at is null and status in ('not_started', 'in_progress')
+                and wbs_node_id in (select id from wbs_node where parent_id = ${d.id} and archived_at is null)`,
+        );
+        // Na simulação do impacto (sem CR gravada) só as tarefas mudam.
+        if (crId) {
+          await tx.execute(sql`update wbs_node set cancelled_at = now(), cancelled_by_cr_id = ${crId} where id = ${d.id}`);
+        }
+        break;
+      }
       case "add_dependency":
+        if (!/^new:/i.test(op.successorId)) await assertDeliverableOpenForTask(tx, op.successorId);
         created.set(
           i,
           await insertDependency(tx, projectId, {
@@ -120,11 +147,14 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]):
           }),
         );
         break;
-      case "remove_dependency":
-        await getDependency(tx, projectId, op.dependencyId);
+      case "remove_dependency": {
+        const dep = await getDependency(tx, projectId, op.dependencyId);
+        await assertDeliverableOpenForTask(tx, dep.successorId);
         await tx.execute(sql`update task_dependency set archived_at = now() where id = ${op.dependencyId}`);
         break;
+      }
       case "create_wbs_node":
+        if (op.parentId && !/^new:/i.test(op.parentId)) await assertDeliverableOpen(tx, projectId, op.parentId);
         created.set(
           i,
           await insertWbsNode(tx, projectId, {
@@ -139,11 +169,60 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[]):
         break;
       case "update_wbs_node": {
         const { op: _o, wbsNodeId, ...rest } = op;
+        await assertDeliverableOpen(tx, projectId, wbsNodeId);
         await patchWbsNode(tx, projectId, wbsNodeId, rest);
         break;
       }
     }
   }
+}
+
+interface DeliverableState {
+  id: string;
+  code: string;
+  name: string;
+  accepted: boolean;
+  cancelled: boolean;
+}
+
+/** A entrega de um nó da EAP (ela mesma, ou a mãe do pacote); null para fase. */
+async function deliverableOf(tx: Tx, projectId: string, nodeId: string): Promise<DeliverableState | null> {
+  const r = await tx.execute<{ kind: string; found: boolean } & Partial<DeliverableState> & Record<string, unknown>>(
+    sql`select n.kind::text as kind, d.id, d.code, d.name, d.accepted_at is not null as accepted, d.cancelled_at is not null as cancelled
+        from wbs_node n
+        left join wbs_node d on d.id = case n.kind when 'deliverable' then n.id when 'work_package' then n.parent_id end
+        where n.id = ${nodeId} and n.project_id = ${projectId} and n.archived_at is null`,
+  );
+  const row = r.rows[0];
+  if (!row) throw notFound("Item da EAP");
+  return row.id ? (row as unknown as DeliverableState) : null;
+}
+
+/** Aceite é final (decisão do Igor, 07/12/2026): entrega aceita ou cancelada não muda por CR. */
+function assertOpen(d: DeliverableState | null) {
+  if (!d) return;
+  if (d.accepted) {
+    throw new RuleError(422, "VALIDATION", `A entrega ${d.code} ${d.name} já foi aceita; o aceite é final.`, [
+      `Entrega ${d.code} ${d.name} sem aceite registrado`,
+    ]);
+  }
+  if (d.cancelled) {
+    throw new RuleError(422, "VALIDATION", `A entrega ${d.code} ${d.name} foi cancelada por change request.`, [
+      `Entrega ${d.code} ${d.name} não cancelada`,
+    ]);
+  }
+}
+
+async function assertDeliverableOpen(tx: Tx, projectId: string, nodeId: string) {
+  assertOpen(await deliverableOf(tx, projectId, nodeId));
+}
+
+async function assertDeliverableOpenForTask(tx: Tx, taskId: string) {
+  const r = await tx.execute<{ w: string | null; p: string } & Record<string, unknown>>(
+    sql`select wbs_node_id as w, project_id as p from task where id = ${taskId}`,
+  );
+  const t = r.rows[0];
+  if (t?.w) await assertDeliverableOpen(tx, t.p, t.w);
 }
 
 async function taskStatus(tx: Tx, projectId: string, id: string): Promise<string> {
@@ -180,7 +259,7 @@ async function computeImpact(tx: Tx, projectId: string, ops: readonly CrOperatio
     await tx.transaction(async (sp) => {
       // O "antes" também roda no savepoint: recalcular o CPM não pode gravar nada fora da CR.
       const before = await planTotals(sp, projectId);
-      await applyOps(sp, projectId, ops);
+      await applyOps(sp, projectId, ops, null);
       const after = await planTotals(sp, projectId);
       const d = await sp.execute<{ cost: string } & Record<string, unknown>>(
         sql`select (${after.cost}::numeric - ${before.cost}::numeric)::numeric(14,2)::text as cost`,
@@ -209,7 +288,17 @@ async function crAccess(tx: Tx, auth: AuthCtx, projectId: string, write: boolean
     ]);
   }
   if (a.status !== "active") throw new RuleError(422, "VALIDATION", "Projeto encerrado ou cancelado não recebe change request.", ["Projeto ativo"]);
+  assertExecution(a);
   return a;
+}
+
+/** Decisão do Igor (07/12/2026): depois do G3 não há mais change request. */
+function assertExecution(a: TradAccess) {
+  if (a.phase !== "execution") {
+    throw new RuleError(422, "VALIDATION", "Change request só na Execução.", [
+      `Projeto na Execução (fase atual: ${a.phase ? PROJECT_PHASE_LABELS[a.phase] : "—"})`,
+    ]);
+  }
 }
 
 async function needsSponsor(tx: Tx, impactCost: string): Promise<boolean> {
@@ -352,8 +441,9 @@ export function approveChangeRequest(db: Db, auth: AuthCtx, projectId: string, i
     await assertDecider(tx, auth, a, cr);
     requireNote(note);
     if (a.status !== "active") throw new RuleError(422, "VALIDATION", "Projeto encerrado ou cancelado.", ["Projeto ativo"]);
+    assertExecution(a);
     await setAuditTag(tx, "method_action", note.trim());
-    await applyOps(tx, projectId, cr.operations);
+    await applyOps(tx, projectId, cr.operations, id);
     await tx.execute(
       sql`update change_request set status = 'approved', decided_by = ${auth.userId}, decided_at = now(),
             decision_note = ${note.trim()} where id = ${id}`,

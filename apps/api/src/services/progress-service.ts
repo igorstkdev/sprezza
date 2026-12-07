@@ -11,7 +11,7 @@
 // Escolhas de implementação (para revisão): término real exige 100%; datas
 // reais não podem ser futuras; término real não antes do início real.
 import { sql } from "drizzle-orm";
-import type { ProgressInput } from "@sprezza/shared";
+import { PROJECT_PHASE_LABELS, type ProgressInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
@@ -43,7 +43,13 @@ export function recordProgress(db: Db, auth: AuthCtx, projectId: string, taskId:
         "Ser o Gerente do projeto ou o responsável da tarefa",
       ]);
     }
-    if (a.phase !== "execution" && a.phase !== "closing") {
+    if (a.phase === "closing" || a.phase === "closed") {
+      // Decisão do Igor (07/12/2026): depois do G3 o avanço fecha.
+      throw new RuleError(422, "VALIDATION", "O avanço só é lançado na Execução.", [
+        `Projeto na Execução (fase atual: ${PROJECT_PHASE_LABELS[a.phase]})`,
+      ]);
+    }
+    if (a.phase !== "execution") {
       throw new RuleError(422, "TRD-04", "O avanço só é lançado na Execução, depois da baseline aprovada.", [
         "Baseline aprovada pelo patrocinador e projeto na Execução",
       ]);

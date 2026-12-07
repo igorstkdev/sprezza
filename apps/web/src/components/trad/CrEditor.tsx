@@ -13,7 +13,7 @@ import { Dialog } from "../Dialog";
 import { SelectField, TextAreaField, TextField } from "../TextField";
 
 type OpType = CrOp["op"];
-const OP_TYPES: OpType[] = ["update_task", "create_task", "cancel_task", "add_dependency", "remove_dependency", "create_wbs_node", "update_wbs_node"];
+const OP_TYPES: OpType[] = ["update_task", "create_task", "cancel_task", "cancel_deliverable", "add_dependency", "remove_dependency", "create_wbs_node", "update_wbs_node"];
 /** Estado de um formulário de operação: tudo texto; vira número só ao salvar. */
 interface OpState {
   op: OpType;
@@ -63,6 +63,9 @@ function toOp(o: OpState): CrOp {
       break;
     case "cancel_task":
       put("taskId", v.taskId);
+      break;
+    case "cancel_deliverable":
+      put("wbsNodeId", v.wbsNodeId);
       break;
     case "add_dependency":
       put("predecessorId", v.predecessorId);
@@ -243,6 +246,18 @@ export function CrEditor({ projectId, cr, onClose, onSaved }: { projectId: strin
                   </div>
                 )}
                 {o.op === "cancel_task" && <SelectField label={t.trad.cr.f.task} value={g("taskId")} onChange={on("taskId")} options={taskOpts} required />}
+                {o.op === "cancel_deliverable" && (
+                  <SelectField
+                    label={t.trad.cr.f.deliverable}
+                    value={g("wbsNodeId")}
+                    onChange={on("wbsNodeId")}
+                    required
+                    options={[
+                      { value: "", label: t.trad.cr.f.choose },
+                      ...nodes.filter((n) => n.kind === "deliverable" && n.deliverableStatus === "open").map((n) => ({ value: n.id, label: `${n.code} · ${n.name}` })),
+                    ]}
+                  />
+                )}
                 {o.op === "add_dependency" && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <SelectField label={t.trad.cr.f.predecessor} value={g("predecessorId")} onChange={on("predecessorId")} options={taskOptsNew} required />

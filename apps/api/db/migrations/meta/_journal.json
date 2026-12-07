@@ -85,6 +85,20 @@
       "when": 1796485471488,
       "tag": "0011_fatia5a_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796685195342,
+      "tag": "0012_traditional_closing",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796685196761,
+      "tag": "0013_fatia5b_rls",
+      "breakpoints": true
     }
   ]
 }

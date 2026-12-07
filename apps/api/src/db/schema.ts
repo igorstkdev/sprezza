@@ -21,6 +21,7 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import {
   ABSENCE_REASONS,
@@ -33,6 +34,9 @@ import {
   DEPENDENCY_TYPES,
   EXPENSE_CATEGORIES,
   GLOBAL_ROLES,
+  ISSUE_KINDS,
+  ISSUE_PRIORITIES,
+  ISSUE_STATUSES,
   RACI_LETTERS,
   RISK_STATUSES,
   RISK_STRATEGIES,
@@ -556,6 +560,9 @@ export const wbsNode = pgTable(
     executionMode: wbsExecutionModeEnum("execution_mode").notNull().default("predictive"),
     acceptedBy: uuid("accepted_by").references(() => appUser.id),
     acceptedAt: tstz("accepted_at"),
+    /** Fatia 5b (TRD-14): entrega cancelada pela operação cancel_deliverable de uma CR aprovada. */
+    cancelledAt: tstz("cancelled_at"),
+    cancelledByCrId: uuid("cancelled_by_cr_id").references((): AnyPgColumn => changeRequest.id),
   },
   (t) => [
     index("wbs_node_project_idx").on(t.projectId, t.parentId, t.rank),
@@ -564,6 +571,11 @@ export const wbsNode = pgTable(
       sql`(${t.kind} = 'phase' AND ${t.parentId} IS NULL) OR (${t.kind} <> 'phase' AND ${t.parentId} IS NOT NULL)`,
     ),
     check("wbs_node_agile_only_package", sql`${t.executionMode} = 'predictive' OR ${t.kind} = 'work_package'`),
+    check(
+      "wbs_node_accept_cancel_deliverable",
+      sql`(${t.acceptedAt} IS NULL AND ${t.cancelledAt} IS NULL) OR (${t.kind} = 'deliverable' AND num_nonnulls(${t.acceptedAt}, ${t.cancelledAt}) = 1)`,
+    ),
+    check("wbs_node_cancel_pair", sql`(${t.cancelledAt} IS NULL) = (${t.cancelledByCrId} IS NULL)`),
   ],
 );
 
@@ -750,11 +762,14 @@ export const risk = pgTable(
     residualProbability: smallint("residual_probability"),
     residualImpact: smallint("residual_impact"),
     status: riskStatusEnum("status").notNull().default("identified"),
+    /** Fatia 5b: destino do risco transferido (obrigatório com status transferred). */
+    transferredTo: text("transferred_to"),
     customFields: jsonb("custom_fields").notNull().default({}),
   },
   (t) => [
     check("risk_probability_range", sql`${t.probability} between 1 and 5`),
     check("risk_impact_range", sql`${t.impact} between 1 and 5`),
+    check("risk_transferred_to", sql`${t.status}::text <> 'transferred' OR coalesce(btrim(${t.transferredTo}), '') <> ''`),
     uniqueIndex("risk_project_code_uq").on(t.projectId, t.code),
   ],
 );
@@ -791,4 +806,80 @@ export const raciAssignment = pgTable(
     uniqueIndex("raci_cell_uq").on(t.wbsNodeId, t.personId).where(sql`${t.archivedAt} IS NULL`),
     uniqueIndex("raci_one_a_uq").on(t.wbsNodeId).where(sql`${t.letter} = 'a' AND ${t.archivedAt} IS NULL`),
   ],
+);
+
+// ---------- Tradicional II (fatia 5b) ----------
+
+export const issueKindEnum = pgEnum("issue_kind", ISSUE_KINDS);
+export const issuePriorityEnum = pgEnum("issue_priority", ISSUE_PRIORITIES);
+export const issueStatusEnum = pgEnum("issue_status", ISSUE_STATUSES);
+
+/** Issue (§7.1), versão mínima da fatia 5b. TRD-13 no serviço; FER-01/02 na fatia 8. */
+export const issue = pgTable(
+  "issue",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    code: text("code").notNull(),
+    kind: issueKindEnum("kind").notNull().default("issue"),
+    title: text("title").notNull(),
+    description: text("description"),
+    priority: issuePriorityEnum("priority").notNull().default("medium"),
+    status: issueStatusEnum("status").notNull().default("open"),
+    ownerPersonId: uuid("owner_person_id").references(() => person.id),
+    dueDate: date("due_date"),
+    impact: text("impact"),
+    resolution: text("resolution"),
+    riskId: uuid("risk_id").references(() => risk.id),
+    taskId: uuid("task_id").references(() => task.id),
+    /** backlog_item_id e sprint_id: FKs na fatia 6. */
+    backlogItemId: uuid("backlog_item_id"),
+    sprintId: uuid("sprint_id"),
+    category: text("category"),
+    transferredTo: text("transferred_to"),
+    customFields: jsonb("custom_fields").notNull().default({}),
+  },
+  (t) => [
+    uniqueIndex("issue_project_code_uq").on(t.projectId, t.code),
+    check("issue_transferred_to", sql`${t.status}::text <> 'transferred' OR coalesce(btrim(${t.transferredTo}), '') <> ''`),
+  ],
+);
+
+/** Lição aprendida (§7.1). FER-07 (sugestão em projeto novo) na fatia 8. */
+export const lessonLearned = pgTable(
+  "lesson_learned",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    code: text("code").notNull(),
+    situation: text("situation").notNull(),
+    impact: text("impact").notNull(),
+    recommendation: text("recommendation").notNull(),
+    category: text("category"),
+    phase: text("phase"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    sourceType: text("source_type"),
+    sourceId: uuid("source_id"),
+  },
+  (t) => [uniqueIndex("lesson_learned_project_code_uq").on(t.projectId, t.code)],
+);
+
+/** Termo de encerramento (§13): parte do gate G4 (TRD-15). Só o patrocinador aprova. */
+export const closureTerm = pgTable(
+  "closure_term",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    summary: text("summary"),
+    resultsVsObjectives: text("results_vs_objectives"),
+    approvedBy: uuid("approved_by").references(() => appUser.id),
+    approvedAt: tstz("approved_at"),
+  },
+  (t) => [uniqueIndex("closure_term_project_uq").on(t.projectId)],
 );

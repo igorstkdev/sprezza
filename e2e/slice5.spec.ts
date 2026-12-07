@@ -217,10 +217,10 @@ test("TRD-04 TRD-14 TRD-09 Gerente avança para a Execução e lança avanço; d
   await expect(page.getByText("Projeto avançou de fase")).toBeVisible();
   await expect(page.getByRole("button", { name: "Avançar para Encerramento" })).toBeVisible();
 
-  // G3 ainda não existe: a recusa TRD-14 explica o que falta.
+  // G3: sem aceite da entrega, a recusa TRD-14 explica o que falta.
   await page.getByRole("button", { name: "Avançar para Encerramento" }).click();
   await expect(page.getByText("TRD-14").first()).toBeVisible();
-  await expect(page.getByText("Aceite de todas as entregas")).toBeVisible();
+  await expect(page.getByText("Entrega 1.1 Sistema: aceite ou cancelamento por change request")).toBeVisible();
 
   // Cronograma na Execução: avanço com início real hoje e 30%.
   await tab(page, "Cronograma").click();

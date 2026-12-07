@@ -3,6 +3,9 @@ import {
   ABSENCE_REASONS,
   DENSITIES,
   EXPENSE_CATEGORIES,
+  ISSUE_KINDS,
+  ISSUE_PRIORITIES,
+  ISSUE_STATUSES,
   RACI_LETTERS,
   RISK_STATUSES,
   RISK_STRATEGIES,
@@ -391,6 +394,8 @@ export const crOperationSchema = z.discriminatedUnion("op", [
     reworkOfTaskId: z.string().uuid().nullish(),
   }),
   z.object({ op: z.literal("cancel_task"), taskId: z.string().uuid() }),
+  /** TRD-14 (fatia 5b): cancela as tarefas abertas da entrega e marca a entrega como cancelada por esta CR. */
+  z.object({ op: z.literal("cancel_deliverable"), wbsNodeId: z.string().uuid() }),
   z.object({
     op: z.literal("add_dependency"),
     predecessorId: ref,
@@ -448,6 +453,8 @@ export const riskInputSchema = z.object({
   residualProbability: score.nullish(),
   residualImpact: score.nullish(),
   status: z.enum(RISK_STATUSES).optional(),
+  /** Obrigatório quando status = transferred (decisão do Igor, 07/12/2026). */
+  transferredTo: text,
 });
 export type RiskInput = z.infer<typeof riskInputSchema>;
 export const riskUpdateSchema = riskInputSchema.partial();
@@ -469,3 +476,45 @@ export const expenseInputSchema = z.object({
   wbsNodeId: z.string().uuid().nullish(),
 });
 export type ExpenseInput = z.infer<typeof expenseInputSchema>;
+// ---------- Tradicional II (fatia 5b) ----------
+
+export const issueInputSchema = z.object({
+  title: z.string().trim().min(1),
+  kind: z.enum(ISSUE_KINDS).default("issue"),
+  description: text,
+  priority: z.enum(ISSUE_PRIORITIES).default("medium"),
+  status: z.enum(ISSUE_STATUSES).optional(),
+  ownerPersonId: z.string().uuid().nullish(),
+  dueDate: isoDate.nullish(),
+  impact: text,
+  resolution: text,
+  category: text,
+  riskId: z.string().uuid().nullish(),
+  taskId: z.string().uuid().nullish(),
+  /** Obrigatório quando status = transferred. */
+  transferredTo: text,
+});
+export type IssueInput = z.infer<typeof issueInputSchema>;
+export const issueUpdateSchema = issueInputSchema
+  .omit({ kind: true, priority: true })
+  .extend({ priority: z.enum(ISSUE_PRIORITIES) })
+  .partial();
+export type IssueUpdate = z.infer<typeof issueUpdateSchema>;
+
+export const lessonInputSchema = z.object({
+  situation: z.string().trim().min(1),
+  impact: z.string().trim().min(1),
+  recommendation: z.string().trim().min(1),
+  category: text,
+  phase: text,
+  tags: z.array(z.string().trim().min(1)).max(30).default([]),
+});
+export type LessonInput = z.infer<typeof lessonInputSchema>;
+export const lessonUpdateSchema = lessonInputSchema.omit({ tags: true }).extend({ tags: z.array(z.string().trim().min(1)).max(30) }).partial();
+export type LessonUpdate = z.infer<typeof lessonUpdateSchema>;
+
+export const closureTermInputSchema = z.object({
+  summary: text,
+  resultsVsObjectives: text,
+});
+export type ClosureTermInput = z.infer<typeof closureTermInputSchema>;

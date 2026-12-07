@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Archive, BookOpen, ChevronDown, ChevronUp, Pencil, Plus } from "lucide-react";
 import { WBS_KIND_LABELS, type ProjectPhase, type RuleErrorBody, type WbsKind } from "@sprezza/shared";
 import { api } from "../../lib/api";
-import { asRuleError, fmtBRL, fmtNum } from "../../lib/format";
+import { asRuleError, fmtBRL, fmtDate, fmtNum } from "../../lib/format";
+import { useSession } from "../../lib/session";
 import { useCanEditPlan, useRefreshTrad, useWbs, type WbsNode } from "../../lib/traditional";
 import { t } from "../../i18n/pt-BR";
 import type { Person } from "../../pages/PersonsPage";
@@ -34,6 +35,8 @@ export function WbsTab({ projectId, phase }: { projectId: string; phase: Project
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [dlg, setDlg] = useState<Dlg | null>(null);
   const canEdit = useCanEditPlan(projectId);
+  const { session } = useSession();
+  const personId = session?.user.personId;
   const nodes = wbs.data ?? [];
 
   async function act(fn: () => Promise<unknown>, done?: string) {
@@ -108,6 +111,17 @@ export function WbsTab({ projectId, phase }: { projectId: string; phase: Project
                       <td className={cell} style={{ paddingLeft: 12 + DEPTH[n.kind] * 24, minWidth: 320 + DEPTH[n.kind] * 24 }}>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className={n.kind === "work_package" ? "" : "font-medium"}>{n.name}</span>
+                          {n.kind === "deliverable" && n.deliverableStatus === "open" && <StatusPill tone="warn">{t.trad.wbs.acceptOpen}</StatusPill>}
+                          {n.kind === "deliverable" && n.deliverableStatus === "accepted" && (
+                            <StatusPill tone="good">{t.trad.wbs.acceptedBy(n.acceptedByName ?? "—", fmtDate(n.acceptedAt))}</StatusPill>
+                          )}
+                          {n.kind === "deliverable" && n.deliverableStatus === "cancelled" && <StatusPill tone="critical">{t.trad.wbs.cancelledBy(n.cancelledByCrCode ?? "CR")}</StatusPill>}
+                          {n.kind === "work_package" && n.packageCompleted && <StatusPill tone="good">{t.trad.wbs.completed}</StatusPill>}
+                          {n.kind === "deliverable" && n.deliverableStatus === "open" && personId && n.accountablePersonId === personId && (
+                            <Button size="sm" onClick={() => void act(() => api("POST", `/api/projects/${projectId}/wbs/${n.id}/accept`), t.trad.wbs.accepted)}>
+                              {t.trad.wbs.accept}
+                            </Button>
+                          )}
                           {canEdit && child && (
                             <Button size="sm" variant="ghost" onClick={() => setDlg({ mode: "add", kind: child, parent: n })}>
                               <Plus size={14} strokeWidth={1.5} aria-hidden />

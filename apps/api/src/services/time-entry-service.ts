@@ -7,7 +7,7 @@
 // (422 NUC-07); valor/hora e custo só o PMO vê. Desde a fatia 3 o apontamento
 // tem exatamente um alvo: por ora a tarefa, do mesmo projeto.
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { can, TASK_STATUS_LABELS, timeEntryInputSchema, type TaskStatus, type TimeEntryUpdate } from "@sprezza/shared";
+import { can, PROJECT_PHASE_LABELS, TASK_STATUS_LABELS, timeEntryInputSchema, type ProjectPhase, type TaskStatus, type TimeEntryUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { person, project, task, timeEntry } from "../db/schema.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
@@ -115,13 +115,19 @@ function assertNotViewer(auth: AuthCtx) {
  * TRD-18 (fatia 5a): no Tradicional, só tarefa em andamento recebe horas.
  */
 async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
-  const r = await tx.execute<{ status: TaskStatus; type: string } & Record<string, unknown>>(
-    sql`select t.status::text as status, p.type::text as type from task t join project p on p.id = t.project_id
+  const r = await tx.execute<{ status: TaskStatus; type: string; phase: ProjectPhase | null } & Record<string, unknown>>(
+    sql`select t.status::text as status, p.type::text as type, p.phase::text as phase from task t join project p on p.id = t.project_id
         where t.id = ${taskId} and t.project_id = ${projectId} and t.archived_at is null`,
   );
   const t = r.rows[0];
   if (!t) {
     throw new RuleError(422, "VALIDATION", "A tarefa não é deste projeto.", ["Tarefa ativa do projeto do apontamento"]);
+  }
+  // Decisão do Igor (07/12/2026): no Encerramento horas não são mais apontadas.
+  if (t.type === "traditional" && (t.phase === "closing" || t.phase === "closed")) {
+    throw new RuleError(422, "VALIDATION", "No Tradicional, horas só na Execução.", [
+      `Projeto na Execução (fase atual: ${PROJECT_PHASE_LABELS[t.phase]})`,
+    ]);
   }
   if (t.type === "traditional" && t.status !== "in_progress") {
     throw new RuleError(422, "TRD-18", "No Tradicional, horas só em tarefa em andamento.", [

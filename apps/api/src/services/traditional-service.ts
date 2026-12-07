@@ -19,6 +19,7 @@ import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { evaluateOverload } from "./allocation-service.js";
+import { passG3, passG4 } from "./closing-service.js";
 import {
   addRequiredRoles,
   assertActivePerson,
@@ -227,8 +228,8 @@ export function approveCharter(db: Db, auth: AuthCtx, projectId: string) {
 // ---------------------------------------------------------------- gates
 
 /**
- * Avança a fase (§4.1). Gates só avançam. Nesta fatia: G1 (TRD-01).
- * Do Planejamento para a Execução vale o G2 (TRD-04), que depende da baseline.
+ * Avança a fase (§4.1). Gates só avançam: G1 (TRD-01), G2 (TRD-04),
+ * G3 (TRD-14) e G4 (TRD-15). Gerente do projeto ou PMO.
  */
 export function advancePhase(db: Db, auth: AuthCtx, projectId: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
@@ -266,10 +267,14 @@ export function advancePhase(db: Db, auth: AuthCtx, projectId: string) {
       return { id: projectId, phase: "execution" as ProjectPhase };
     }
     if (a.phase === "execution") {
-      // G3 (TRD-14): aceite das entregas chega na fatia 5b; até lá nenhuma entrega está aceita.
-      throw new RuleError(422, "TRD-14", "O Encerramento só abre com todas as entregas aceitas ou canceladas por change request.", [
-        "Aceite de todas as entregas",
-      ]);
+      // G3 (TRD-14, fatia 5b): todas as entregas aceitas ou canceladas por CR.
+      await passG3(tx, projectId);
+      return { id: projectId, phase: "closing" as ProjectPhase };
+    }
+    if (a.phase === "closing") {
+      // G4 (TRD-15, fatia 5b): lições, riscos/issues encerrados e termo aprovado.
+      await passG4(tx, projectId);
+      return { id: projectId, phase: "closed" as ProjectPhase };
     }
     throw new RuleError(422, "VALIDATION", "Esta fase ainda não pode ser avançada.", ["Gate da fase atual cumprido"]);
   });

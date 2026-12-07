@@ -32,6 +32,8 @@ export interface RiskDto {
   ownerName: string | null;
   dueDate: string | null;
   status: string;
+  /** Fatia 5b: destino do risco transferido. */
+  transferredTo: string | null;
   /** Score ≥ limite da política. */
   critical: boolean;
 }
@@ -41,7 +43,8 @@ async function selectRisks(tx: Tx, projectId: string, id?: string): Promise<Risk
   const r = await tx.execute<Omit<RiskDto, "critical"> & Record<string, unknown>>(
     sql`select r.id, r.code, r.title, r.description, r.category, r.probability, r.impact, r.score,
           r.strategy::text as strategy, r.response_plan as "responsePlan", r.trigger,
-          r.owner_person_id as "ownerPersonId", pe.name as "ownerName", r.due_date::text as "dueDate", r.status::text as status
+          r.owner_person_id as "ownerPersonId", pe.name as "ownerName", r.due_date::text as "dueDate", r.status::text as status,
+          r.transferred_to as "transferredTo"
         from risk r left join person pe on pe.id = r.owner_person_id
         where r.project_id = ${projectId} and r.archived_at is null ${id ? sql`and r.id = ${id}` : sql``}
         order by r.score desc, r.code`,
@@ -64,7 +67,7 @@ async function assertCriticalHasOwnerAndPlan(
   r: { probability: number; impact: number; status: string; ownerPersonId: string | null; responsePlan: string | null },
 ) {
   const policy = await loadPolicy(tx);
-  if (r.status === "closed" || r.probability * r.impact < policy.criticalRiskScore) return;
+  if (r.status === "closed" || r.status === "transferred" || r.probability * r.impact < policy.criticalRiskScore) return;
   const missing: string[] = [];
   if (!r.ownerPersonId) missing.push("Dono do risco");
   if (!r.responsePlan?.trim()) missing.push("Plano de resposta");
@@ -98,10 +101,18 @@ export function listRisks(db: Db, auth: AuthCtx, projectId: string) {
   });
 }
 
+/** Fatia 5b (decisão do Igor, 07/12/2026): risco transferido diz para onde foi. */
+function assertTransferTarget(status: string, transferredTo: string | null | undefined) {
+  if (status === "transferred" && !transferredTo?.trim()) {
+    throw new RuleError(422, "VALIDATION", "Risco transferido precisa dizer para onde foi.", ["Para onde foi transferido"]);
+  }
+}
+
 export function createRisk(db: Db, auth: AuthCtx, projectId: string, input: RiskInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await riskEditor(tx, auth, projectId);
     await assertPerson(tx, input.ownerPersonId);
+    assertTransferTarget(input.status ?? "identified", input.transferredTo);
     await assertCriticalHasOwnerAndPlan(tx, {
       probability: input.probability, impact: input.impact, status: input.status ?? "identified",
       ownerPersonId: input.ownerPersonId ?? null, responsePlan: input.responsePlan ?? null,
@@ -113,12 +124,12 @@ export function createRisk(db: Db, auth: AuthCtx, projectId: string, input: Risk
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into risk (project_id, code, title, description, category, probability, impact, strategy, response_plan,
                             trigger, owner_person_id, due_date, cost_impact, schedule_impact_days, residual_probability,
-                            residual_impact, status)
+                            residual_impact, status, transferred_to)
           values (${projectId}, ${code}, ${input.title}, ${input.description ?? null}, ${input.category ?? null},
                   ${input.probability}, ${input.impact}, ${input.strategy ?? null}, ${input.responsePlan ?? null},
                   ${input.trigger ?? null}, ${input.ownerPersonId ?? null}, ${input.dueDate ?? null},
                   ${input.costImpact ?? null}, ${input.scheduleImpactDays ?? null}, ${input.residualProbability ?? null},
-                  ${input.residualImpact ?? null}, ${input.status ?? "identified"})
+                  ${input.residualImpact ?? null}, ${input.status ?? "identified"}, ${input.transferredTo?.trim() || null})
           returning id`,
     );
     return (await selectRisks(tx, projectId, r.rows[0]!.id))[0]!;
@@ -138,13 +149,14 @@ export function updateRisk(db: Db, auth: AuthCtx, projectId: string, id: string,
       ownerPersonId: input.ownerPersonId !== undefined ? input.ownerPersonId ?? null : cur.ownerPersonId,
       responsePlan: input.responsePlan !== undefined ? input.responsePlan ?? null : cur.responsePlan,
     };
+    assertTransferTarget(next.status, input.transferredTo !== undefined ? input.transferredTo : cur.transferredTo);
     await assertCriticalHasOwnerAndPlan(tx, next);
     const cols: [keyof RiskUpdate, string][] = [
       ["title", "title"], ["description", "description"], ["category", "category"], ["probability", "probability"],
       ["impact", "impact"], ["strategy", "strategy"], ["responsePlan", "response_plan"], ["trigger", "trigger"],
       ["ownerPersonId", "owner_person_id"], ["dueDate", "due_date"], ["costImpact", "cost_impact"],
       ["scheduleImpactDays", "schedule_impact_days"], ["residualProbability", "residual_probability"],
-      ["residualImpact", "residual_impact"], ["status", "status"],
+      ["residualImpact", "residual_impact"], ["status", "status"], ["transferredTo", "transferred_to"],
     ];
     const set = cols
       .filter(([k]) => input[k] !== undefined)

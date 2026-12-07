@@ -7,6 +7,9 @@ import { WbsTab } from "../components/trad/WbsTab";
 import { ScheduleTab } from "../components/trad/ScheduleTab";
 import { TradGantt } from "../components/trad/TradGantt";
 import { RisksTab } from "../components/trad/RisksTab";
+import { IssuesTab } from "../components/trad/IssuesTab";
+import { LessonsTab } from "../components/trad/LessonsTab";
+import { ClosureTab } from "../components/trad/ClosureTab";
 import { RaciTab } from "../components/trad/RaciTab";
 import { BaselineTab } from "../components/trad/BaselineTab";
 import { EvmTab } from "../components/trad/EvmTab";
@@ -21,10 +24,10 @@ import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } f
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "charter" | "wbs" | "schedule" | "gantt" | "risks" | "raci" | "baseline" | "evm" | "members" | "hours";
-const TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "risks", "raci", "baseline", "evm", "members", "hours"];
+type Tab = "charter" | "wbs" | "schedule" | "gantt" | "risks" | "issues" | "raci" | "baseline" | "evm" | "lessons" | "closure" | "members" | "hours";
+const TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "risks", "issues", "raci", "baseline", "evm", "lessons", "closure", "members", "hours"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
-const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing" };
+const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing", closing: "closed" };
 
 /** Botão de avançar fase (gates G1, G2 e G3). O servidor decide e a recusa aparece no BlockedPanel. */
 function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase: ProjectPhase; onError: (e: RuleErrorBody | null) => void }) {
@@ -49,7 +52,7 @@ function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase:
   }
   return (
     <Button variant="primary" disabled={busy} onClick={() => void advance()}>
-      {t.trad.charter.advanceTo(PROJECT_PHASE_LABELS[next])}
+      {next === "closed" ? t.trad.charter.closeProject : t.trad.charter.advanceTo(PROJECT_PHASE_LABELS[next])}
     </Button>
   );
 }
@@ -141,9 +144,12 @@ export function TraditionalProject({ projectId }: { projectId: string }) {
           </>
         )}
         {tab === "risks" && <RisksTab projectId={projectId} />}
+        {tab === "issues" && <IssuesTab projectId={projectId} />}
         {tab === "raci" && <RaciTab projectId={projectId} />}
         {tab === "baseline" && <BaselineTab projectId={projectId} phase={phase} />}
         {tab === "evm" && <EvmTab projectId={projectId} />}
+        {tab === "lessons" && <LessonsTab projectId={projectId} />}
+        {tab === "closure" && <ClosureTab projectId={projectId} />}
         {tab === "members" && <MembersPanel projectId={projectId} />}
         {tab === "hours" && (
           <>
