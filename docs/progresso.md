@@ -5,7 +5,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 ## Estado atual
 
 - Fatia em andamento: **6 — Scrum**, ainda não iniciada
-- Última sessão: 07/12/2026 — fatia 5b (aceite, G3, issues, lições, termo, G4) concluída; há 4 perguntas abertas para o Igor
+- Última sessão: 07/12/2026 — fatia 5b (aceite, G3, issues, lições, termo, G4) concluída, com as 4 perguntas da revisão respondidas
 
 ## Fatias
 
@@ -16,7 +16,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 3 | Projeto Simples | Concluída | SIM-01, 02, 03, 04 | 42 testes novos (88 no total + 4 `test.todo`; SIM-05 transferida para a fatia 4) + 2 fluxos e2e (7 no total). Ver pendências da fatia 3 |
 | 4 | Tradicional I (TAP, EAP, CPM) | Concluída | TRD-01, 07, 08 · SIM-05 · USR-06 (Gerente/Patrocinador) | 124 testes (+ 3 `test.todo`), gabaritos G1/G1.1/G1.2/G2 exatos + e2e `slice4.spec.ts` (10 fluxos no total). Ver pendências da fatia 4 |
 | 5a | Tradicional II (baseline, CR, avanço, EVM) | Concluída | TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18 · COR-04 | 158 testes (+ 2 `test.todo`), G3 exato + e2e `slice5.spec.ts` (16 fluxos no total). Ver pendências da fatia 5a |
-| 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 174 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
+| 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 176 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
 | 6 | Scrum | Não iniciada | — | |
 | 7 | Híbrido | Não iniciada | — | |
 | 8 | Ferramentas de gestão | Não iniciada | — | |
@@ -187,7 +187,7 @@ Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
   - No Encerramento, avanço e horas são recusados (despesas já eram só na Execução).
   - Risco ganhou `transferredTo`.
 - **Rotas** em `routes/traditional-closing.ts`: `/wbs/:nodeId/accept`, `/issues`, `/lessons` e `/closure-term` (+ `/approve`).
-- **Testes:** `TRD.closing.rules.test.ts` (16). Os cenários do Tradicional foram para `test/trd-fixtures.ts`, que a 5a também usa. Total: 174 + 2 `test.todo`.
+- **Testes:** `TRD.closing.rules.test.ts` (17) e um TRD-02 novo em `TRD.execution.rules.test.ts`. Os cenários do Tradicional foram para `test/trd-fixtures.ts`, que a 5a também usa. Total: 176 + 2 `test.todo`.
 - **Web:**
   - EAP: estado da entrega (aberta, aceita por quem e quando, cancelada pela CR), botão "Registrar aceite" para o "A" e selo "Concluído" no pacote.
   - Abas novas: Issues (`IssuesTab`), Lições (`LessonsTab`) e Encerramento (`ClosureTab`, com o checklist do G4 vindo do servidor e o termo).
@@ -202,7 +202,7 @@ Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
 
 Escolhas de implementação da fatia 5b (sem regra nova, para revisão):
 - A tabela `gate` do modelo não foi criada: a fase do projeto e a auditoria `state_change` registram os gates. A evidência por documento fica para a fatia 8.
-- Entrega sem nenhuma tarefa pode ser aceita. O "A" aceita qualquer que seja o perfil global, como na aprovação do TAP. O aceite é `method_action`, e os gates G3 e G4 são `state_change`.
+- Entrega sem nenhuma tarefa pode ser aceita. O "A" aceita qualquer que seja o perfil global (confirmado pelo Igor em 07/12). O aceite é `method_action`, e os gates G3 e G4 são `state_change`.
 - "Aceite é final" na CR: a CR é recusada (422 VALIDATION) quando cria, edita ou cancela tarefa, pacote ou dependência (do lado da sucessora) de uma entrega aceita ou cancelada.
 - Risco transferido, como o fechado, fica fora da TRD-12.
 - O termo só é redigido e aprovado no Encerramento. A ordem do checklist do G4 é: lição, riscos, issues, termo.
@@ -276,6 +276,10 @@ Escolhas de implementação da fatia 5b (sem regra nova, para revisão):
 | 07/12/2026 | Issues e lições: membros (não Leitor) e PMO registram e editam, em qualquer fase |
 | 07/12/2026 | Encerramento: avanço, horas, despesas e CR recusados; governança (riscos, issues, lições, termo, RACI) segue; depois do G4 fase e situação ficam "encerrado" |
 | 07/12/2026 | Aceite de entrega é final: CR não mexe em entrega aceita nem a cancela |
+| 07/12/2026 | G3: change request submetida e não decidida bloqueia o Encerramento (TRD-14 lista "Change request CR-00n …: aprovar ou rejeitar") |
+| 07/12/2026 | G2: o plano tem ao menos uma entrega na EAP (TRD-02 "Ao menos uma entrega na EAP") |
+| 07/12/2026 | Projeto encerrado (G4) é somente leitura: riscos, revisão de riscos, issues, lições e RACI recusam escrita (422); ajustes só por correção de registro do PMO |
+| 07/12/2026 | "A" do RACI ou patrocinador com perfil global Leitor aprova (aceite, termo, TAP, baseline): aprovar é ação do papel no projeto; exceção registrada à §2.6 |
 | 07/12/2026 | TRD-06: o limite vale por CR, sobre o impacto dela recalculado na aprovação; CRs pequenas não são somadas (dividir um impacto grande em várias CRs fica como está) |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
@@ -312,11 +316,7 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-Fatia 5b (07/12/2026), achados do spec-reviewer que a spec não cobre:
-1. Uma CR submetida e ainda não decidida bloqueia o G3? Hoje o G3 passa e, no Encerramento, a CR só pode ser rejeitada.
-2. O G2 ou o G3 exige ao menos uma entrega na EAP? Hoje um projeto sem entregas passa no G3.
-3. Depois do G4 (projeto encerrado), issues e lições continuam editáveis? Hoje sim ("em qualquer fase").
-4. Um "A" do RACI ou um patrocinador com perfil global Leitor registra aceite e aprova o termo? Hoje sim, como na aprovação do TAP (escolha da fatia 4), mas isso contraria "Leitor só consulta" (§2.6).
+Nenhuma. As 4 perguntas da fatia 5b foram respondidas em 07/12/2026 (tabela de decisões acima).
 
 As perguntas das fatias 1 e 2 foram respondidas em 03/12/2026 (tabela de decisões acima).
 
@@ -361,7 +361,6 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
 - Fatia 5b:
-  - Perguntas abertas acima (CR pendente no G3, G3 sem entregas, governança depois do G4, Leitor como "A" ou patrocinador).
   - A tabela `gate` e a evidência por documento dos gates ficam para a fatia 8, junto de FER-01/02/07 (risco ocorrido → issue, sugestão de Ishikawa, lições sugeridas em projeto novo).
   - Na EAP, as somas de horas e custo ainda incluem as tarefas canceladas (comportamento da fatia 4).
   - O diálogo "Cancelar entrega" da CR não tem e2e nem captura; o e2e cria essa CR pela API.

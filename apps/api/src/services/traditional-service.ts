@@ -75,6 +75,18 @@ export async function tradEditable(tx: Tx, auth: AuthCtx, projectId: string, wha
   throw new RuleError(403, "NUC-01", `Só o PMO ou o Gerente do projeto ${what}.`, ["Ser o Gerente do projeto"]);
 }
 
+/**
+ * Decisão do Igor (07/12/2026): projeto encerrado (G4) é somente leitura na
+ * governança (riscos, issues, lições, RACI). Ajuste posterior só por correção de registro.
+ */
+export function assertNotClosed(a: TradAccess): void {
+  if (a.status === "closed") {
+    throw new RuleError(422, "VALIDATION", "Projeto encerrado é somente leitura.", [
+      "Projeto ativo (situação atual: Encerrado); ajustes só por correção de registro do PMO",
+    ]);
+  }
+}
+
 // ---------------------------------------------------------------- TAP
 
 export interface CharterDto {

@@ -39,6 +39,8 @@ export async function packageGaps(tx: Tx, projectId: string): Promise<string[]> 
     if (!n.acceptanceCriteria?.trim()) gaps.push("critério de aceite");
     if (gaps.length) out.push(`Pacote ${n.code} ${n.name}: falta ${gaps.join(", ")}`);
   }
+  // Decisão do Igor (07/12/2026): o plano tem ao menos uma entrega (garante o G3).
+  if (!nodes.some((n) => n.kind === "deliverable")) out.push("Ao menos uma entrega na EAP");
   if (!nodes.some((n) => n.kind === "work_package")) out.push("Ao menos um pacote de trabalho na EAP");
   return out;
 }

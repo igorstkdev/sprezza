@@ -14,7 +14,7 @@ import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { isProjectMember, loadPolicy } from "./policy-service.js";
 import { assertPerson } from "./task-service.js";
-import { tradEditable, tradReadable } from "./traditional-service.js";
+import { assertNotClosed, tradEditable, tradReadable } from "./traditional-service.js";
 
 export interface RiskDto {
   id: string;
@@ -56,6 +56,7 @@ async function selectRisks(tx: Tx, projectId: string, id?: string): Promise<Risk
 async function riskEditor(tx: Tx, auth: AuthCtx, projectId: string) {
   const a = await tradReadable(tx, auth, projectId, true);
   if (auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
+    assertNotClosed(a);
     return a;
   }
   throw new RuleError(403, "NUC-01", "Só o PMO, o Gerente e os membros do projeto registram riscos.", ["Ser membro do projeto"]);
@@ -169,7 +170,7 @@ export function updateRisk(db: Db, auth: AuthCtx, projectId: string, id: string,
 /** TRD-03: o Gerente (ou o PMO) registra a revisão dos riscos. Auditada. */
 export function reviewRisks(db: Db, auth: AuthCtx, projectId: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await tradEditable(tx, auth, projectId, "revisa os riscos", true);
+    assertNotClosed(await tradEditable(tx, auth, projectId, "revisa os riscos", true));
     await setAuditTag(tx, "method_action", null);
     const r = await tx.execute<{ at: string } & Record<string, unknown>>(
       // clock_timestamp (depois do lock do projeto): posterior a qualquer edição de risco já confirmada.

@@ -66,6 +66,20 @@ describe("TRD-02 Baseline só aprova com todo pacote completo", () => {
   });
 });
 
+// ------------------------------------------------------------------ TRD-02 (entrega)
+
+describe("TRD-02 Baseline exige ao menos uma entrega", () => {
+  test("TRD-02 plano sem nenhuma entrega na EAP é recusado (decisão do Igor, 07/12/2026)", async () => {
+    const sc = await planningScenario();
+    await post(sc.mgr, `/api/projects/${sc.projectId}/wbs`, { kind: "phase", name: "Implantação" });
+    await post(sc.mgr, `/api/projects/${sc.projectId}/risks/review`, undefined, 200);
+    const r = await s.call(sc.sponsor, "POST", `/api/projects/${sc.projectId}/baseline/approve`);
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("TRD-02");
+    expect(r.json().missing).toEqual(["Ao menos uma entrega na EAP", "Ao menos um pacote de trabalho na EAP"]);
+  });
+});
+
 // ------------------------------------------------------------------ TRD-03
 
 describe("TRD-03 Baseline exige riscos revisados e exatamente um A por entrega", () => {

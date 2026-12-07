@@ -73,11 +73,20 @@ export function acceptDeliverable(db: Db, auth: AuthCtx, projectId: string, node
 
 // ---------------------------------------------------------------- gates G3 e G4
 
-/** TRD-14: entregas ainda sem aceite nem cancelamento por CR, na ordem da EAP. */
+/**
+ * TRD-14: entregas ainda sem aceite nem cancelamento por CR, na ordem da EAP.
+ * Decisão do Igor (07/12/2026): CR submetida e não decidida também bloqueia o G3.
+ */
 export async function g3Missing(tx: Tx, projectId: string): Promise<string[]> {
-  return (await selectWbs(tx, projectId))
+  const out = (await selectWbs(tx, projectId))
     .filter((n) => n.deliverableStatus === "open")
     .map((n) => `Entrega ${n.code} ${n.name}: aceite ou cancelamento por change request`);
+  const crs = await tx.execute<{ code: string; title: string } & Record<string, unknown>>(
+    sql`select code, title from change_request
+        where project_id = ${projectId} and archived_at is null and status = 'submitted' order by code`,
+  );
+  for (const c of crs.rows) out.push(`Change request ${c.code} ${c.title}: aprovar ou rejeitar`);
+  return out;
 }
 
 export const TERM_APPROVAL_MISSING = "Termo de encerramento aprovado pelo patrocinador";

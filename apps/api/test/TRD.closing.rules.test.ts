@@ -216,6 +216,25 @@ describe("TRD-14 Encerramento só abre com entregas aceitas ou canceladas por CR
     expect(ok.phase).toBe("closing");
   });
 
+  test("TRD-14 change request submetida e não decidida bloqueia o G3", async () => {
+    const sc = await closingScenario();
+    const base = `/api/projects/${sc.projectId}`;
+    await approvedCr(sc, [{ op: "cancel_deliverable", wbsNodeId: sc.deliverable2 }]);
+    const pending = await post(sc.mgr, `${base}/change-requests`, {
+      title: "Ajustar custo", description: "x", justification: "x",
+      operations: [{ op: "update_task", taskId: sc.b, plannedCost: 2500 }],
+    });
+    await post(sc.mgr, `${base}/change-requests/${pending.id}/submit`, undefined, 200);
+    await finish(sc, sc.a);
+    await finish(sc, sc.b);
+    expect((await accept(sc.sponsor, sc, sc.deliverable)).statusCode).toBe(200);
+    const r = await s.call(sc.mgr, "POST", `${base}/phase/advance`);
+    expect(r.statusCode).toBe(422);
+    expect(r.json()).toMatchObject({ code: "TRD-14", missing: ["Change request CR-002 Ajustar custo: aprovar ou rejeitar"] });
+    await post(sc.mgr, `${base}/change-requests/${pending.id}/reject`, { note: "Tarefa já concluída" }, 200);
+    expect((await post(sc.mgr, `${base}/phase/advance`, undefined, 200)).phase).toBe("closing");
+  });
+
   test("TRD-14 cancelar entrega por CR só vale para entrega", async () => {
     const sc = await closingScenario();
     const r = await s.call(sc.mgr, "POST", `/api/projects/${sc.projectId}/change-requests`, {
@@ -373,8 +392,26 @@ describe("TRD-15 Projeto só encerra com lições, riscos/issues encerrados e te
     expect(r.json().phase).toBe("closed");
     const p = await s.ownerQuery(sc.orgId, "select status::text, phase::text from project where id = $1", [sc.projectId]);
     expect(p.rows[0]).toEqual({ status: "closed", phase: "closed" });
-    // Encerrado não avança mais.
+    // Encerrado não avança mais e a governança fica somente leitura (decisão do Igor, 07/12/2026).
     expect((await s.call(sc.mgr, "POST", `${base}/phase/advance`)).statusCode).toBe(422);
+    const lessons = (await s.call(sc.mgr, "GET", `${base}/lessons`)).json() as { id: string }[];
+    for (const [method, url, body] of [
+      ["POST", `${base}/issues`, { title: "x" }],
+      ["PATCH", `${base}/issues/${iss.id}`, { title: "y" }],
+      ["POST", `${base}/lessons`, { situation: "s", impact: "i", recommendation: "r" }],
+      ["PATCH", `${base}/lessons/${lessons[0]!.id}`, { situation: "outra" }],
+      ["DELETE", `${base}/lessons/${lessons[0]!.id}`, undefined],
+      ["POST", `${base}/risks`, { title: "x", probability: 1, impact: 1 }],
+      ["PATCH", `${base}/risks/${risk.id}`, { title: "y" }],
+      ["POST", `${base}/risks/review`, undefined],
+      ["POST", `${base}/raci`, { wbsNodeId: sc.deliverable, personId: sc.memberU.personId, letter: "i" }],
+    ] as const) {
+      const w = await s.call(sc.mgr, method, url, body);
+      expect(w.statusCode, `${method} ${url}`).toBe(422);
+      expect(w.json().message).toMatch(/somente leitura/);
+    }
+    // Leitura continua.
+    expect((await s.call(sc.viewer, "GET", `${base}/issues`)).statusCode).toBe(200);
   });
 
   test("TRD-15 issue resolvida ainda bloqueia; o G4 resolve os alertas do projeto e o termo aprovado é imutável no banco", async () => {

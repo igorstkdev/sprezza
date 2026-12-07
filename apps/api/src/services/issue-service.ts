@@ -2,7 +2,7 @@
 //   TRD-13 Issue crítica precisa de responsável e prazo.
 //
 // Decisões do Igor (07/12/2026): membros do projeto (exceto Leitor) e o PMO
-// registram e editam issues e lições, em qualquer fase; issue transferida diz
+// registram e editam issues e lições, em qualquer fase até o G4 (encerrado = somente leitura); issue transferida diz
 // para onde foi. Ishikawa, GUT e FER-01/02/07 ficam na fatia 8.
 import { sql } from "drizzle-orm";
 import type { IssueInput, IssueUpdate, LessonInput, LessonUpdate } from "@sprezza/shared";
@@ -11,12 +11,13 @@ import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { isProjectMember } from "./policy-service.js";
 import { assertPerson } from "./task-service.js";
-import { tradReadable, type TradAccess } from "./traditional-service.js";
+import { assertNotClosed, tradReadable, type TradAccess } from "./traditional-service.js";
 
 /** Gerente, PMO e membros do projeto (Leitor nunca). */
 async function governanceEditor(tx: Tx, auth: AuthCtx, projectId: string, what: string): Promise<TradAccess> {
   const a = await tradReadable(tx, auth, projectId, true);
   if (auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
+    assertNotClosed(a);
     return a;
   }
   throw new RuleError(403, "NUC-01", `Só o PMO, o Gerente e os membros do projeto registram ${what}.`, ["Ser membro do projeto"]);

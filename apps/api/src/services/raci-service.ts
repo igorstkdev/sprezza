@@ -10,7 +10,7 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { assertPerson } from "./task-service.js";
-import { tradEditable, tradReadable } from "./traditional-service.js";
+import { assertNotClosed, tradEditable, tradReadable } from "./traditional-service.js";
 
 export interface RaciDto {
   deliverables: { id: string; code: string; name: string; cells: { personId: string; letter: RaciLetter }[] }[];
@@ -51,7 +51,7 @@ export function getRaci(db: Db, auth: AuthCtx, projectId: string) {
 
 export function setRaciCell(db: Db, auth: AuthCtx, projectId: string, input: RaciCellInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await tradEditable(tx, auth, projectId, "edita o RACI", true);
+    assertNotClosed(await tradEditable(tx, auth, projectId, "edita o RACI", true));
     const n = await tx.execute<{ code: string; name: string } & Record<string, unknown>>(
       sql`select code, name from wbs_node
           where id = ${input.wbsNodeId} and project_id = ${projectId} and kind = 'deliverable' and archived_at is null`,
