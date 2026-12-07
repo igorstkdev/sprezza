@@ -234,6 +234,7 @@ Escolhas de implementação da fatia 5a (sem regra nova, para revisão):
 | 05/12/2026 | PV linear por dia útil da tarefa, somado por semana; marco PV 0; BAC = soma do custo planejado das tarefas da baseline |
 | 05/12/2026 | TRD-17: atualização = lançar % ou data real, ou apontar horas; limite em dias úteis; alerta ao responsável (ou Gerente), resolvido na próxima atualização |
 | 05/12/2026 | Despesas: Gerente e PMO lançam, só na Execução; anexo na fatia 8 |
+| 07/12/2026 | TRD-06: o limite vale por CR, sobre o impacto dela recalculado na aprovação; CRs pequenas não são somadas (dividir um impacto grande em várias CRs fica como está) |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -312,7 +313,7 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
 - Fatia 5a:
-  - Perguntas ao Igor: dividir um impacto grande em várias CRs pequenas contorna o limite da TRD-06 (a spec não trata); editar horas de apontamento de tarefa já concluída muda o AC retroativamente (hoje permitido); semanas de snapshot gravadas com atraso usam o EV do dia da gravação (decisão de 05/12, reconstruir pela auditoria seria a alternativa).
+  - Perguntas ao Igor: editar horas de apontamento de tarefa já concluída muda o AC retroativamente (hoje permitido); semanas de snapshot gravadas com atraso usam o EV do dia da gravação (decisão de 05/12, reconstruir pela auditoria seria a alternativa).
   - Calendário/feriado alterado depois da baseline muda as datas planejadas no próximo recálculo do CPM (CR aprovada) e o PV corrente usa o calendário vivo, enquanto `baseline_pv` ficou gravado.
   - `forecastSchedule` sem teste unitário próprio; término real em dia não útil desloca a previsão em um dia.
   - Sem teste direto de UPDATE em `baseline` e `baseline_pv` (só `baseline_item` e `evm_snapshot`).
