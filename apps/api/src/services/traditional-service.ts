@@ -50,7 +50,7 @@ export interface TradAccess {
 export async function tradReadable(tx: Tx, auth: AuthCtx, projectId: string, lock = false): Promise<TradAccess> {
   const a = await projectAccess(tx, auth, projectId);
   assertVisible(a);
-  if (a.type !== "traditional") {
+  if (a.type !== "traditional" && a.type !== "hybrid") {
     throw new RuleError(422, "VALIDATION", "Esta tela é do projeto Tradicional.", ["Projeto do tipo Tradicional"]);
   }
   const r = await tx.execute<Omit<TradAccess, "visible"> & Record<string, unknown>>(

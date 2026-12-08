@@ -128,10 +128,11 @@ export async function evaluateStaleTasks(tx: Tx, today: string, cal: WorkCalenda
     sql`select t.id, t.code, t.name, t.project_id as "projectId",
           coalesce(t.last_progress_on, t.actual_start)::text as last,
           coalesce(t.responsible_person_id, p.manager_person_id) as owner,
-          (t.status = 'in_progress' and t.archived_at is null and p.archived_at is null and p.status = 'active') as "inProgress"
+          (t.status = 'in_progress' and t.archived_at is null and not t.is_agile_block
+             and p.archived_at is null and p.status = 'active') as "inProgress"
         from task t join project p on p.id = t.project_id
-        where p.type = 'traditional'
-          and ((t.status = 'in_progress' and t.archived_at is null)
+        where p.type in ('traditional', 'hybrid')
+          and ((t.status = 'in_progress' and t.archived_at is null and not t.is_agile_block)
                or t.id in (select entity_id from alert where rule_code = ${STALE} and resolved_at is null and archived_at is null))`,
   );
   for (const t of r.rows) {
@@ -157,7 +158,7 @@ export async function sweepTraditional(tx: Tx, today: string) {
   const cal = await loadCalendar(tx);
   const projects = await tx.execute<{ id: string; started: string | null } & Record<string, unknown>>(
     sql`select id, execution_started_on::text as started from project
-        where type = 'traditional' and archived_at is null and status = 'active' and phase in ('execution', 'closing')`,
+        where type in ('traditional', 'hybrid') and archived_at is null and status = 'active' and phase in ('execution', 'closing')`,
   );
   for (const p of projects.rows) {
     await recomputeForecast(tx, p.id, today);

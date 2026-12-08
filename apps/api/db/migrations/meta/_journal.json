@@ -113,6 +113,20 @@
       "when": 1796691465901,
       "tag": "0015_fatia6_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796771882618,
+      "tag": "0016_hybrid",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796771884371,
+      "tag": "0017_fatia7_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -168,7 +168,8 @@ export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
   if (input.startDate && input.endDate && input.endDate < input.startDate) {
     throw new RuleError(422, "VALIDATION", "Período do projeto inválido.", ["Término em ou após o início"]);
   }
-  if (input.type === "traditional") return createTraditional(db, auth, input);
+  // Fatia 7: o Híbrido nasce como o Tradicional (patrocinador, gerente, início; Iniciação com TAP).
+  if (input.type === "traditional" || input.type === "hybrid") return createTraditional(db, auth, input);
   if (input.type === "scrum") {
     return createScrum(db, auth, input);
   }
@@ -221,7 +222,7 @@ function createTraditional(db: Db, auth: AuthCtx, input: ProjectInput) {
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into project (code, name, type, phase, sponsor_person_id, manager_person_id, department,
                                description, start_date, end_date)
-          values (${input.code}, ${input.name}, 'traditional', 'initiation', ${input.sponsorPersonId!}, ${manager!},
+          values (${input.code}, ${input.name}, ${input.type}, 'initiation', ${input.sponsorPersonId!}, ${manager!},
                   ${input.department ?? null}, ${input.description ?? null}, ${input.startDate!}, ${input.endDate ?? null})
           returning id`,
     );

@@ -76,6 +76,8 @@ export interface WbsNodeDto {
   id: string;
   parentId: string | null;
   kind: WbsKind;
+  /** HIB-01 (fatia 7): pacote do Híbrido em execução ágil. */
+  executionMode: "predictive" | "agile";
   code: string;
   name: string;
   rank: string;
@@ -105,7 +107,7 @@ async function selectWbs(tx: Tx, projectId: string): Promise<WbsNodeDto[]> {
   const r = await tx.execute<Omit<WbsNodeDto, "plannedHours" | "plannedCost" | "taskCount" | "packageCompleted"> & {
     hours: string; cost: string; n: number; open: number;
   } & Record<string, unknown>>(
-    sql`select w.id, w.parent_id as "parentId", w.kind, w.code, w.name, w.rank,
+    sql`select w.id, w.parent_id as "parentId", w.kind, w.execution_mode::text as "executionMode", w.code, w.name, w.rank,
           w.responsible_person_id as "responsiblePersonId", pe.name as "responsibleName",
           w.acceptance_criteria as "acceptanceCriteria", w.dictionary,
           coalesce(t.hours, 0)::text as hours, coalesce(t.cost, 0)::text as cost, coalesce(t.n, 0)::int as n,
@@ -345,6 +347,8 @@ export interface ScheduleTaskDto {
   forecastStart: string | null;
   forecastFinish: string | null;
   reworkOfTaskId: string | null;
+  /** HIB-06: tarefa-bloco do pacote ágil (avanço pela HIB-03). */
+  isAgileBlock: boolean;
   /** Está em alguma baseline aprovada. */
   baselined: boolean;
   /** COR-04: item baselinado corrigido por correção de registro. */
@@ -454,7 +458,7 @@ async function selectSchedule(tx: Tx, projectId: string): Promise<ScheduleDto> {
           t.actual_start::text as "actualStart", t.actual_finish::text as "actualFinish",
           t.percent_complete::text as "percentComplete",
           c.forecast_start::text as "forecastStart", c.forecast_finish::text as "forecastFinish",
-          t.rework_of_task_id as "reworkOfTaskId",
+          t.rework_of_task_id as "reworkOfTaskId", t.is_agile_block as "isAgileBlock",
           exists (select 1 from baseline_item bi where bi.task_id = t.id) as baselined,
           cor.id as "correctionAuditId"
         from task t
@@ -551,13 +555,30 @@ export function getSchedule(db: Db, auth: AuthCtx, projectId: string) {
 
 // ---------------------------------------------------------------- tarefas
 
-async function assertPackage(tx: Tx, projectId: string, wbsNodeId: string) {
-  const r = await tx.execute<{ kind: WbsKind } & Record<string, unknown>>(
-    sql`select kind from wbs_node where id = ${wbsNodeId} and project_id = ${projectId} and archived_at is null`,
+async function assertPackage(tx: Tx, projectId: string, wbsNodeId: string, agileBlock = false) {
+  const r = await tx.execute<{ kind: WbsKind; mode: string; name: string } & Record<string, unknown>>(
+    sql`select kind, execution_mode::text as mode, name from wbs_node
+        where id = ${wbsNodeId} and project_id = ${projectId} and archived_at is null`,
   );
   if (r.rows[0]?.kind !== "work_package") {
     throw new RuleError(422, "VALIDATION", "No Tradicional a tarefa fica dentro de um pacote de trabalho.", [
       "Pacote de trabalho da EAP",
+    ]);
+  }
+  // HIB-06: o pacote ágil entra no CPM como bloco; o trabalho dele são os itens do backlog.
+  if (r.rows[0].mode === "agile" && !agileBlock) {
+    throw new RuleError(422, "HIB-06", "O pacote ágil não recebe tarefas: o trabalho dele é o Product Backlog do pacote.", [
+      `Pacote preditivo (o pacote "${r.rows[0].name}" é de execução ágil)`,
+    ]);
+  }
+}
+
+/** HIB-06: a tarefa-bloco só muda de pacote ou sai junto com o modo de execução. */
+async function assertNotBlock(tx: Tx, id: string) {
+  const r = await tx.execute<{ b: boolean } & Record<string, unknown>>(sql`select is_agile_block as b from task where id = ${id}`);
+  if (r.rows[0]?.b) {
+    throw new RuleError(422, "HIB-06", "A tarefa-bloco representa o pacote ágil no cronograma.", [
+      "Mudar o pacote para execução preditiva (antes do G2) ou por change request",
     ]);
   }
 }
@@ -597,18 +618,18 @@ export function createScheduleTask(db: Db, auth: AuthCtx, projectId: string, inp
 export async function insertTask(
   tx: Tx,
   projectId: string,
-  input: TraditionalTaskInput & { reworkOfTaskId?: string | null | undefined },
+  input: TraditionalTaskInput & { reworkOfTaskId?: string | null | undefined; agileBlock?: boolean },
 ): Promise<string> {
-  await assertPackage(tx, projectId, input.wbsNodeId);
+  await assertPackage(tx, projectId, input.wbsNodeId, input.agileBlock ?? false);
   assertDuration(input.kind, input.durationDays);
   await assertPerson(tx, input.responsiblePersonId);
   const r = await tx.execute<{ id: string } & Record<string, unknown>>(
     sql`insert into task (project_id, wbs_node_id, code, name, kind, status, responsible_person_id, duration_days,
-                          planned_hours, planned_cost, notes, rank, rework_of_task_id)
+                          planned_hours, planned_cost, notes, rank, rework_of_task_id, is_agile_block)
         values (${projectId}, ${input.wbsNodeId}, ${await nextCode(tx, projectId)}, ${input.name}, ${input.kind},
                 'not_started', ${input.responsiblePersonId ?? null}, ${input.durationDays},
                 ${input.plannedHours ?? null}, ${input.plannedCost ?? null}, ${input.notes ?? null},
-                ${await rankFor(tx, projectId, input.afterTaskId)}, ${input.reworkOfTaskId ?? null})
+                ${await rankFor(tx, projectId, input.afterTaskId)}, ${input.reworkOfTaskId ?? null}, ${input.agileBlock ?? false})
         returning id`,
   );
   return r.rows[0]!.id;
@@ -625,7 +646,10 @@ export function updateScheduleTask(db: Db, auth: AuthCtx, projectId: string, id:
 export async function patchTask(tx: Tx, projectId: string, id: string, input: TraditionalTaskUpdate): Promise<void> {
   {
     const cur = await getTask(tx, projectId, id);
-    if (input.wbsNodeId !== undefined) await assertPackage(tx, projectId, input.wbsNodeId);
+    if (input.wbsNodeId !== undefined) {
+      await assertNotBlock(tx, id);
+      await assertPackage(tx, projectId, input.wbsNodeId);
+    }
     if (input.durationDays !== undefined) assertDuration(cur.kind, input.durationDays);
     if (input.responsiblePersonId !== undefined) await assertPerson(tx, input.responsiblePersonId);
     const set: ReturnType<typeof sql>[] = [];
@@ -656,6 +680,7 @@ export function archiveScheduleTask(db: Db, auth: AuthCtx, projectId: string, id
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
     await getTask(tx, projectId, id);
+    await assertNotBlock(tx, id);
     await tx.execute(sql`update task set archived_at = now() where id = ${id}`);
     await tx.execute(
       sql`update task_dependency set archived_at = now()

@@ -33,11 +33,11 @@ export function ScrumProject({ projectId }: { projectId: string }) {
           <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 text-label">
             <div className="flex flex-col">
               <dt className="text-caption text-text-muted">{t.scrum.productOwner}</dt>
-              <dd className="m-0">{o.productOwner.name}</dd>
+              <dd className="m-0">{o.productOwner?.name}</dd>
             </div>
             <div className="flex flex-col">
               <dt className="text-caption text-text-muted">{t.scrum.scrumMaster}</dt>
-              <dd className="m-0">{o.scrumMaster.name}</dd>
+              <dd className="m-0">{o.scrumMaster?.name}</dd>
             </div>
             <div className="flex flex-col">
               <dt className="text-caption text-text-muted">{t.scrum.developers}</dt>

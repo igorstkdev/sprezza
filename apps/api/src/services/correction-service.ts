@@ -103,6 +103,16 @@ export async function correctRecord(
           where id = ${input.entityId} and archived_at is null for update`,
     );
     if (!cur.rows[0]) throw notFound("Registro");
+    if (input.entityType === "task" && (fields.includes("actual_start") || fields.includes("actual_finish"))) {
+      const b = await tx.execute<{ b: boolean } & Record<string, unknown>>(
+        sql`select is_agile_block as b from task where id = ${input.entityId}`,
+      );
+      if (b.rows[0]?.b) {
+        throw new RuleError(422, "HIB-03", "As datas reais do pacote ágil vêm das sprints e dos itens Feitos.", [
+          "Remover da correção: actual_start, actual_finish",
+        ]);
+      }
+    }
     let predictive = false;
     if (input.entityType === "project") {
       const t = await tx.execute<{ type: string } & Record<string, unknown>>(

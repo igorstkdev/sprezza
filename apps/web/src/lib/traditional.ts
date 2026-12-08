@@ -67,6 +67,7 @@ export interface WbsNode {
   accountablePersonId: string | null;
   accountableName: string | null;
   packageCompleted: boolean | null;
+  executionMode?: "predictive" | "agile";
 }
 
 export interface SchedTask {
@@ -100,6 +101,7 @@ export interface SchedTask {
   baselined: boolean;
   corrected: boolean;
   correctionAuditId: string | null;
+  isAgileBlock?: boolean;
 }
 
 export type DepType = "fs" | "ss" | "ff" | "sf";
@@ -228,6 +230,15 @@ export type CrOp =
       responsiblePersonId?: string | null;
       acceptanceCriteria?: string | null;
       dictionary?: string | null;
+    }
+  | {
+      op: "set_execution_mode";
+      wbsNodeId: string;
+      mode: "predictive" | "agile";
+      durationDays?: number;
+      plannedHours?: number | null;
+      plannedCost?: number | null;
+      responsiblePersonId?: string | null;
     };
 
 export interface ChangeRequest {
@@ -296,6 +307,35 @@ export interface Expense {
   description: string;
   wbsNodeId: string | null;
   wbsCode: string | null;
+}
+
+// ---------- Híbrido (fatia 7) ----------
+
+export interface PackagePerson {
+  personId: string;
+  name: string;
+}
+export interface AgilePackage {
+  wbsNodeId: string;
+  code: string;
+  name: string;
+  scopeId: string;
+  blockTaskId: string;
+  percentComplete: string | number | null;
+  status: string;
+  plannedFinish: string | null;
+  baselineFinish: string | null;
+  productOwner: PackagePerson | null;
+  scrumMaster: PackagePerson | null;
+  developers: PackagePerson[];
+  sprintLengthDays: number;
+  estimation: string;
+  sprintStarted: boolean;
+  openSprint: { id: string; number: number; state: string } | null;
+  warnings: { code: string; message: string }[];
+}
+export function usePackages(id: string) {
+  return useQuery({ queryKey: ["packages", id], queryFn: () => api<AgilePackage[]>("GET", `/api/projects/${id}/packages`), retry: false });
 }
 
 export function useRisks(id: string) {
@@ -386,7 +426,7 @@ export function useRefreshTrad(id: string) {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
-    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure"]) {
+    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure", "packages"]) {
       void qc.invalidateQueries({ queryKey: [k, id] });
     }
     void qc.invalidateQueries({ queryKey: ["alerts"] });

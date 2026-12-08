@@ -15,8 +15,8 @@ export function ScrumRolesDialog({ projectId, overview, onClose }: { projectId: 
   const act = useScrumAction(projectId);
   const toast = useToast();
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
-  const [po, setPo] = useState(overview.productOwner.personId);
-  const [sm, setSm] = useState(overview.scrumMaster.personId);
+  const [po, setPo] = useState((overview.productOwner?.personId ?? ""));
+  const [sm, setSm] = useState((overview.scrumMaster?.personId ?? ""));
   const [reason, setReason] = useState("");
   const opts = (persons.data ?? []).map((p) => ({ value: p.id, label: p.name }));
 
@@ -24,8 +24,8 @@ export function ScrumRolesDialog({ projectId, overview, onClose }: { projectId: 
     e.preventDefault();
     const r = await act.run(() =>
       api("POST", `${scrumUrl(projectId)}/roles`, {
-        ...(po && po !== overview.productOwner.personId ? { productOwnerPersonId: po } : {}),
-        ...(sm && sm !== overview.scrumMaster.personId ? { scrumMasterPersonId: sm } : {}),
+        ...(po && po !== (overview.productOwner?.personId ?? "") ? { productOwnerPersonId: po } : {}),
+        ...(sm && sm !== (overview.scrumMaster?.personId ?? "") ? { scrumMasterPersonId: sm } : {}),
         reason,
       }),
     );

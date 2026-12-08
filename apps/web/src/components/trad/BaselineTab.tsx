@@ -16,7 +16,7 @@ import { CrEditor } from "./CrEditor";
 const dateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const CR_TONE: Record<CrStatus, "neutral" | "accent" | "good" | "critical"> = { draft: "neutral", submitted: "accent", approved: "good", rejected: "critical" };
 
-export function BaselineTab({ projectId, phase }: { projectId: string; phase: ProjectPhase }) {
+export function BaselineTab({ projectId, phase, presetNodeId }: { projectId: string; phase: ProjectPhase; presetNodeId?: string | null }) {
   const baseline = useBaseline(projectId);
   const refresh = useRefreshTrad(projectId);
   const toast = useToast();
@@ -73,7 +73,7 @@ export function BaselineTab({ projectId, phase }: { projectId: string; phase: Pr
         </section>
       )}
       {b && b.versions.length > 0 && <Versions key={b.versions.length} versions={b.versions} />}
-      <ChangeRequests projectId={projectId} hasBaseline={!!b && b.versions.length > 0} />
+      <ChangeRequests projectId={projectId} hasBaseline={!!b && b.versions.length > 0} presetNodeId={presetNodeId} />
     </>
   );
 }
@@ -228,12 +228,13 @@ function Compare({ a, b, onlyDiff }: { a: BaselineVersion; b: BaselineVersion; o
 
 // ---------------------------------------------------------------- change requests
 
-function ChangeRequests({ projectId, hasBaseline }: { projectId: string; hasBaseline: boolean }) {
+function ChangeRequests({ projectId, hasBaseline, presetNodeId }: { projectId: string; hasBaseline: boolean; presetNodeId?: string | null }) {
   const q = useChangeRequests(projectId);
   const refresh = useRefreshTrad(projectId);
   const toast = useToast();
   const [error, setError] = useState<RuleErrorBody | null>(null);
-  const [editing, setEditing] = useState<ChangeRequest | "new" | null>(null);
+  const [preset, setPreset] = useState(presetNodeId ?? null);
+  const [editing, setEditing] = useState<ChangeRequest | "new" | null>(presetNodeId ? "new" : null);
   const [deciding, setDeciding] = useState<{ cr: ChangeRequest; kind: "approve" | "reject" } | null>(null);
 
   async function submit(cr: ChangeRequest) {
@@ -271,7 +272,11 @@ function ChangeRequests({ projectId, hasBaseline }: { projectId: string; hasBase
         <CrEditor
           projectId={projectId}
           cr={editing === "new" ? null : editing}
-          onClose={() => setEditing(null)}
+          initialOps={editing === "new" && preset ? [{ op: "set_execution_mode", wbsNodeId: preset, mode: "agile" }] : undefined}
+          onClose={() => {
+            setEditing(null);
+            setPreset(null);
+          }}
           onSaved={() => {
             toast(t.trad.cr.saved);
             setError(null);

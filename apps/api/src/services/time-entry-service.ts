@@ -119,21 +119,29 @@ function assertNotViewer(auth: AuthCtx) {
  * TRD-18 (fatia 5a): no Tradicional, só tarefa em andamento recebe horas.
  */
 async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
-  const r = await tx.execute<{ status: TaskStatus; type: string; phase: ProjectPhase | null } & Record<string, unknown>>(
-    sql`select t.status::text as status, p.type::text as type, p.phase::text as phase from task t join project p on p.id = t.project_id
+  const r = await tx.execute<{ status: TaskStatus; type: string; phase: ProjectPhase | null; block: boolean } & Record<string, unknown>>(
+    sql`select t.status::text as status, p.type::text as type, p.phase::text as phase, t.is_agile_block as block
+        from task t join project p on p.id = t.project_id
         where t.id = ${taskId} and t.project_id = ${projectId} and t.archived_at is null`,
   );
   const t = r.rows[0];
   if (!t) {
     throw new RuleError(422, "VALIDATION", "A tarefa não é deste projeto.", ["Tarefa ativa do projeto do apontamento"]);
   }
+  // Decisão do Igor (08/12/2026): no pacote ágil, horas só nos itens da sprint.
+  if (t.block) {
+    throw new RuleError(422, "TRD-18", "Horas do pacote ágil são apontadas nos itens da sprint em andamento.", [
+      "Item da sprint em andamento do pacote",
+    ]);
+  }
+  const predictive = t.type === "traditional" || t.type === "hybrid";
   // Decisão do Igor (07/12/2026): no Encerramento horas não são mais apontadas.
-  if (t.type === "traditional" && (t.phase === "closing" || t.phase === "closed")) {
+  if (predictive && (t.phase === "closing" || t.phase === "closed")) {
     throw new RuleError(422, "VALIDATION", "No Tradicional, horas só na Execução.", [
       `Projeto na Execução (fase atual: ${PROJECT_PHASE_LABELS[t.phase]})`,
     ]);
   }
-  if (t.type === "traditional" && t.status !== "in_progress") {
+  if (predictive && t.status !== "in_progress") {
     throw new RuleError(422, "TRD-18", "No Tradicional, horas só em tarefa em andamento.", [
       `Tarefa em andamento (situação atual: ${TASK_STATUS_LABELS[t.status]})`,
     ]);
@@ -145,15 +153,21 @@ async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
  * andamento (A fazer, Em andamento ou Feito), do mesmo projeto.
  */
 async function assertBacklogItemOf(tx: Tx, projectId: string, itemId: string) {
-  const r = await tx.execute<{ sprint_state: string | null } & Record<string, unknown>>(
-    sql`select s.state::text as sprint_state from backlog_item i
-        join agile_scope a on a.id = i.agile_scope_id
+  const r = await tx.execute<{ sprint_state: string | null; phase: ProjectPhase | null } & Record<string, unknown>>(
+    sql`select s.state::text as sprint_state, p.phase::text as phase from backlog_item i
+        join agile_scope a on a.id = i.agile_scope_id and a.archived_at is null
+        join project p on p.id = a.project_id
         left join sprint s on s.id = i.sprint_id
         where i.id = ${itemId} and a.project_id = ${projectId} and i.archived_at is null`,
   );
   const it = r.rows[0];
   if (!it) {
     throw new RuleError(422, "VALIDATION", "O item não é deste projeto.", ["Item do backlog do projeto do apontamento"]);
+  }
+  if (it.phase === "closing" || it.phase === "closed") {
+    throw new RuleError(422, "VALIDATION", "No Híbrido, horas só na Execução.", [
+      `Projeto na Execução (fase atual: ${PROJECT_PHASE_LABELS[it.phase]})`,
+    ]);
   }
   if (it.sprint_state !== "active") {
     throw new RuleError(422, "VALIDATION", "No Scrum, horas só em item da sprint em andamento.", ["Item da sprint em andamento"]);

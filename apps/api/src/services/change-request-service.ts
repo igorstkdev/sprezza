@@ -28,6 +28,7 @@ import { PROJECT_PHASE_LABELS, type ChangeRequestInput, type ChangeRequestUpdate
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { applyExecutionMode, evaluateSprintsBeyondPackage } from "./hybrid-service.js";
 import { createBaselineVersion } from "./baseline-service.js";
 import { isProjectMember, loadPolicy } from "./policy-service.js";
 import {
@@ -114,6 +115,7 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[], 
       }
       case "cancel_task": {
         await assertOpenTask(tx, projectId, op.taskId);
+        await assertNotAgileBlock(tx, op.taskId);
         await assertDeliverableOpenForTask(tx, op.taskId);
         await tx.execute(sql`update task set status = 'cancelled' where id = ${op.taskId}`);
         break;
@@ -167,6 +169,13 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[], 
           }),
         );
         break;
+      case "set_execution_mode": {
+        // HIB-01: depois do G2, o modo do pacote muda só por CR (decisão do Igor, 08/12/2026).
+        await assertDeliverableOpen(tx, projectId, op.wbsNodeId);
+        const { op: _o, wbsNodeId, ...rest } = op;
+        await applyExecutionMode(tx, projectId, wbsNodeId, rest, true);
+        break;
+      }
       case "update_wbs_node": {
         const { op: _o, wbsNodeId, ...rest } = op;
         await assertDeliverableOpen(tx, projectId, wbsNodeId);
@@ -174,6 +183,16 @@ async function applyOps(tx: Tx, projectId: string, ops: readonly CrOperation[], 
         break;
       }
     }
+  }
+}
+
+/** HIB-06: a tarefa-bloco sai só com a mudança do modo do pacote. */
+async function assertNotAgileBlock(tx: Tx, taskId: string) {
+  const r = await tx.execute<{ b: boolean } & Record<string, unknown>>(sql`select is_agile_block as b from task where id = ${taskId}`);
+  if (r.rows[0]?.b) {
+    throw new RuleError(422, "HIB-06", "A tarefa-bloco representa o pacote ágil no cronograma.", [
+      "Operação \"Mudar modo do pacote\" para execução preditiva",
+    ]);
   }
 }
 
@@ -451,6 +470,7 @@ export function approveChangeRequest(db: Db, auth: AuthCtx, projectId: string, i
     await createBaselineVersion(tx, projectId, auth.userId, id);
     await setAuditTag(tx, null, null);
     await recomputeForecast(tx, projectId, await orgToday(tx));
+    await evaluateSprintsBeyondPackage(tx, projectId);
     return getCr(tx, auth, a, id);
   });
 }

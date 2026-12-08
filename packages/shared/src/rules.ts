@@ -66,6 +66,12 @@ export const RULES = {
   "SCR-19": "Feito é estado final; defeito encontrado depois vira novo item vinculado",
   "SCR-20": "Timeboxes dos eventos são registrados; ultrapassar gera alerta",
   "SCR-21": "Um Product Goal ativo por vez",
+  "HIB-01": "Apenas pacotes de trabalho podem ser de execução ágil, definido antes do G2 (depois, só por change request)",
+  "HIB-02": "O pacote ágil precisa de PO, SM e DoD antes da primeira sprint",
+  "HIB-03": "Avanço do pacote ágil = estimativa dos itens Feitos ÷ estimativa total do backlog do pacote",
+  "HIB-04": "Sprint que termina depois da data planejada do pacote gera alerta e sugere change request",
+  "HIB-05": "O pacote ágil só é aceito com o backlog concluído ou com os itens restantes descartados pelo PO",
+  "HIB-06": "Itens do pacote ágil não têm datas nem entram no CPM; o pacote entra como bloco",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

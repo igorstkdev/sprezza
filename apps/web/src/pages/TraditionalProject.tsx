@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PROJECT_PHASE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sprezza/shared";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { Stepper } from "../components/Stepper";
@@ -12,6 +12,7 @@ import { LessonsTab } from "../components/trad/LessonsTab";
 import { ClosureTab } from "../components/trad/ClosureTab";
 import { RaciTab } from "../components/trad/RaciTab";
 import { BaselineTab } from "../components/trad/BaselineTab";
+import { PackagesTab } from "../components/trad/PackagesTab";
 import { EvmTab } from "../components/trad/EvmTab";
 import { ExpensesPanel } from "../components/trad/ExpensesPanel";
 import { BlockedPanel } from "../components/BlockedPanel";
@@ -24,8 +25,8 @@ import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } f
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "charter" | "wbs" | "schedule" | "gantt" | "risks" | "issues" | "raci" | "baseline" | "evm" | "lessons" | "closure" | "members" | "hours";
-const TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "risks", "issues", "raci", "baseline", "evm", "lessons", "closure", "members", "hours"];
+type Tab = "charter" | "wbs" | "schedule" | "gantt" | "packages" | "risks" | "issues" | "raci" | "baseline" | "evm" | "lessons" | "closure" | "members" | "hours";
+const ALL_TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "packages", "risks", "issues", "raci", "baseline", "evm", "lessons", "closure", "members", "hours"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
 const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing", closing: "closed" };
 
@@ -58,8 +59,13 @@ function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase:
 }
 
 /** Projeto Tradicional: fases no topo e abas TAP · EAP · Cronograma · Gantt · Riscos · RACI · Baseline e CR · EVM · Membros · Horas. Só exibe e chama a API. */
-export function TraditionalProject({ projectId }: { projectId: string }) {
+export function TraditionalProject({ projectId, hybrid = false }: { projectId: string; hybrid?: boolean }) {
+  const TABS = hybrid ? ALL_TABS : ALL_TABS.filter((k) => k !== "packages");
+  const [presetNode, setPresetNode] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("charter");
+  useEffect(() => {
+    if (tab !== "baseline") setPresetNode(null);
+  }, [tab]);
   const [roles, setRoles] = useState(false);
   const [advanceError, setAdvanceError] = useState<RuleErrorBody | null>(null);
   const { session } = useSession();
@@ -135,7 +141,7 @@ export function TraditionalProject({ projectId }: { projectId: string }) {
       </div>
       <div role="tabpanel" id={`tpanel-${tab}`} aria-labelledby={`ttab-${tab}`} className="flex flex-col gap-6">
         {tab === "charter" && <CharterTab projectId={projectId} />}
-        {tab === "wbs" && <WbsTab projectId={projectId} phase={phase} />}
+        {tab === "wbs" && <WbsTab projectId={projectId} phase={phase} hybrid={hybrid} />}
         {tab === "schedule" && <ScheduleTab projectId={projectId} phase={phase} onOpenBaseline={() => setTab("baseline")} />}
         {tab === "gantt" && (
           <>
@@ -143,10 +149,19 @@ export function TraditionalProject({ projectId }: { projectId: string }) {
             {schedule.data && <TradGantt schedule={schedule.data} nodes={wbs.data ?? []} />}
           </>
         )}
+        {tab === "packages" && hybrid && (
+          <PackagesTab
+            projectId={projectId}
+            onOpenBaseline={(nodeId) => {
+              setPresetNode(nodeId);
+              setTab("baseline");
+            }}
+          />
+        )}
         {tab === "risks" && <RisksTab projectId={projectId} />}
         {tab === "issues" && <IssuesTab projectId={projectId} />}
         {tab === "raci" && <RaciTab projectId={projectId} />}
-        {tab === "baseline" && <BaselineTab projectId={projectId} phase={phase} />}
+        {tab === "baseline" && <BaselineTab key={presetNode ?? "none"} projectId={projectId} phase={phase} presetNodeId={presetNode} />}
         {tab === "evm" && <EvmTab projectId={projectId} />}
         {tab === "lessons" && <LessonsTab projectId={projectId} />}
         {tab === "closure" && <ClosureTab projectId={projectId} />}

@@ -92,7 +92,8 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   // Só esconde o campo; o servidor decide (Gestor vira Responsável sozinho).
   const askResponsible = session?.user.globalRole === "pmo";
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
-  const [kind, setKind] = useState<"simple" | "traditional" | "scrum">("simple");
+  const [kind, setKind] = useState<"simple" | "traditional" | "hybrid" | "scrum">("simple");
+  const isTrad = kind === "traditional" || kind === "hybrid";
   const [poId, setPoId] = useState("");
   const [smId, setSmId] = useState("");
   const [devIds, setDevIds] = useState<string[]>([]);
@@ -121,11 +122,11 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
               sprintLengthDays: Number(sprintDays),
               estimation,
             }
-          : kind === "traditional"
+          : isTrad
           ? {
               code,
               name,
-              type: "traditional",
+              type: kind,
               startDate: start,
               sponsorPersonId: sponsorId,
               ...(responsibleId ? { managerPersonId: responsibleId } : {}),
@@ -148,12 +149,12 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   }
 
   return (
-    <Dialog open onClose={onClose} title={t.projects3.new} width={580}>
+    <Dialog open onClose={onClose} title={t.projects3.new} width={680}>
       <form onSubmit={submit} noValidate={kind === "scrum"} className="flex flex-col gap-4">
         <fieldset className="m-0 p-0 border-0 flex flex-col gap-1.5">
           <legend className="p-0 mb-1.5 text-label">{t.newProject.type}</legend>
-          <div className="grid grid-cols-3 gap-3">
-            {(["simple", "traditional", "scrum"] as const).map((k) => (
+          <div className="grid grid-cols-4 gap-3">
+            {(["simple", "traditional", "hybrid", "scrum"] as const).map((k) => (
               <label
                 key={k}
                 className={
@@ -170,7 +171,7 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         </fieldset>
         <TextField label={t.projects3.code} value={code} onChange={(e) => setCode(e.target.value)} required />
         <TextField label={t.projects3.name} value={name} onChange={(e) => setName(e.target.value)} required />
-        {kind === "traditional" && (
+        {isTrad && (
           <SelectField
             label={t.newProject.sponsor}
             value={sponsorId}
@@ -196,17 +197,17 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         )}
         {askResponsible && kind !== "scrum" && (
           <SelectField
-            label={kind === "traditional" ? t.newProject.manager : t.projects3.responsible}
+            label={isTrad ? t.newProject.manager : t.projects3.responsible}
             value={responsibleId}
             onChange={(e) => setResponsibleId(e.target.value)}
-            required={kind === "traditional"}
+            required={isTrad}
             options={[
-              { value: "", label: kind === "traditional" ? t.newProject.chooseManager : t.projects3.chooseResponsible },
+              { value: "", label: isTrad ? t.newProject.chooseManager : t.projects3.chooseResponsible },
               ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name })),
             ]}
           />
         )}
-        {kind === "scrum" ? null : kind === "traditional" ? (
+        {kind === "scrum" ? null : isTrad ? (
           <TextField label={t.newProject.startDate} type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
         ) : (
           <div className="grid grid-cols-2 gap-4">

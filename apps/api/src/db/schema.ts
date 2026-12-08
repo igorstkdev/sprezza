@@ -419,11 +419,16 @@ export const task = pgTable(
     reworkOfTaskId: uuid("rework_of_task_id"),
     /** TRD-17: último dia com avanço lançado ou horas apontadas na tarefa. */
     lastProgressOn: date("last_progress_on"),
+    /** HIB-06 (fatia 7): tarefa-bloco do pacote ágil do Híbrido; o % vem da HIB-03. */
+    isAgileBlock: boolean("is_agile_block").notNull().default(false),
     notes: text("notes"),
     rank: text("rank").notNull(),
     customFields: jsonb("custom_fields").notNull().default({}),
   },
   (t) => [
+    uniqueIndex("task_agile_block_uq")
+      .on(t.wbsNodeId)
+      .where(sql`${t.isAgileBlock} AND ${t.archivedAt} IS NULL AND ${t.status} <> 'cancelled'`),
     // SIM-01 também no banco.
     check("task_planned_range", sql`${t.plannedFinish} IS NULL OR ${t.plannedStart} IS NULL OR ${t.plannedFinish} >= ${t.plannedStart}`),
     check("task_percent_range", sql`${t.percentComplete} IS NULL OR (${t.percentComplete} >= 0 AND ${t.percentComplete} <= 100)`),
@@ -844,6 +849,8 @@ export const issue = pgTable(
     /** Fatia 6: impedimento (kind = impediment) da sprint e item afetado. */
     backlogItemId: uuid("backlog_item_id").references((): AnyPgColumn => backlogItem.id),
     sprintId: uuid("sprint_id").references((): AnyPgColumn => sprint.id),
+    /** Fatia 7: escopo ágil do impedimento (o Híbrido tem um por pacote ágil). */
+    agileScopeId: uuid("agile_scope_id").references((): AnyPgColumn => agileScope.id),
     category: text("category"),
     transferredTo: text("transferred_to"),
     customFields: jsonb("custom_fields").notNull().default({}),
@@ -913,12 +920,9 @@ export const agileScope = pgTable(
       .notNull()
       .references(() => project.id),
     wbsNodeId: uuid("wbs_node_id").references(() => wbsNode.id),
-    productOwnerId: uuid("product_owner_id")
-      .notNull()
-      .references(() => person.id),
-    scrumMasterId: uuid("scrum_master_id")
-      .notNull()
-      .references(() => person.id),
+    /** Nulo só em pacote ágil ainda sem time (HIB-02 exige antes da primeira sprint). */
+    productOwnerId: uuid("product_owner_id").references(() => person.id),
+    scrumMasterId: uuid("scrum_master_id").references(() => person.id),
     sprintLengthDays: integer("sprint_length_days").notNull().default(14),
     /** Práticas opcionais (§3.6): { estimation, pointsSequence }. */
     practices: jsonb("practices").notNull().default({}),
@@ -926,10 +930,32 @@ export const agileScope = pgTable(
   (t) => [
     // SCR-01: uma pessoa em cada papel; decisão do Igor (07/12/2026): PO ≠ SM.
     check("agile_scope_po_sm_distinct", sql`${t.productOwnerId} <> ${t.scrumMasterId}`),
+    check(
+      "agile_scope_scrum_roles",
+      sql`${t.wbsNodeId} IS NOT NULL OR (${t.productOwnerId} IS NOT NULL AND ${t.scrumMasterId} IS NOT NULL)`,
+    ),
     check("agile_scope_sprint_length", sql`${t.sprintLengthDays} between 1 and 30`),
     uniqueIndex("agile_scope_project_uq").on(t.projectId).where(sql`${t.wbsNodeId} IS NULL AND ${t.archivedAt} IS NULL`),
     uniqueIndex("agile_scope_wbs_uq").on(t.wbsNodeId).where(sql`${t.wbsNodeId} IS NOT NULL AND ${t.archivedAt} IS NULL`),
   ],
+);
+
+/**
+ * Developers de um pacote ágil do Híbrido (decisão do Igor, 08/12/2026): cada
+ * pacote tem o seu time; no Scrum os Developers continuam em project_member.
+ */
+export const agileScopeMember = pgTable(
+  "agile_scope_member",
+  {
+    ...standard(),
+    agileScopeId: uuid("agile_scope_id")
+      .notNull()
+      .references(() => agileScope.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id),
+  },
+  (t) => [uniqueIndex("agile_scope_member_uq").on(t.agileScopeId, t.personId).where(sql`${t.archivedAt} IS NULL`)],
 );
 
 /** Definition of Done versionada; a de maior versão é a vigente (SCR-02, SCR-10). */

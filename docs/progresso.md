@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **7 — Híbrido**, ainda não iniciada
-- Última sessão: 07/12/2026 — fatia 6 (Scrum) concluída, com as 6 perguntas da revisão respondidas
+- Fatia em andamento: **8 — Ferramentas de gestão**, ainda não iniciada
+- Última sessão: 08/12/2026 — fatia 7 (Híbrido) concluída, revisada pelo spec-reviewer e com os achados corrigidos
 
 ## Fatias
 
@@ -18,7 +18,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 5a | Tradicional II (baseline, CR, avanço, EVM) | Concluída | TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18 · COR-04 | 158 testes (+ 2 `test.todo`), G3 exato + e2e `slice5.spec.ts` (16 fluxos no total). Ver pendências da fatia 5a |
 | 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 176 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
 | 6 | Scrum | Concluída | SCR-01 a 21 · USR-06 (PO/SM) | 207 testes (+ 1 `test.todo`) + e2e `slice6.spec.ts` (27 fluxos no total). Ver pendências e perguntas da fatia 6 |
-| 7 | Híbrido | Não iniciada | — | |
+| 7 | Híbrido | Concluída | HIB-01 a 06 | 233 testes (+ 1 `test.todo`; 26 do Híbrido) + e2e `slice7.spec.ts` (30 fluxos no total). Ver pendências da fatia 7 |
 | 8 | Ferramentas de gestão | Não iniciada | — | |
 | 9 | Saúde, alertas, painel do PMO | Não iniciada | — | |
 | 10 | Notificações e automações | Não iniciada | — | |
@@ -243,6 +243,34 @@ Escolhas de implementação da fatia 6 (sem regra nova, para revisão):
 - Na tela, "Registrar defeito" aparece só em item Feito (o caso comum); a API aceita qualquer item.
 - Membros do Scrum só o PMO aloca (o projeto Scrum não tem Gerente/Responsável); o Gestor que cria não vira membro (confirmado pelo Igor).
 
+## Fatia 7 — o que foi feito
+
+- **Banco:** `0016` (Drizzle) cria `agile_scope_member` (Developers do pacote), `task.is_agile_block` (+ índice único de um bloco ativo por pacote), `issue.agile_scope_id` (impedimento por escopo) e deixa PO/SM do `agile_scope` nulos só em escopo de pacote (check `agile_scope_scrum_roles`). A `0017` aplica `apply_business_table` em `agile_scope_member`, cria os triggers `wbs_node_agile` (execução ágil só em projeto Híbrido, HIB-01) e `agile_scope_wbs` (escopo de pacote aponta pacote ágil do mesmo projeto) e liga os impedimentos antigos do Scrum ao escopo do projeto.
+- **Scrum por escopo:** `scrumAccess(tx, auth, ref: ScopeRef)` aceita o id do projeto Scrum ou `{ projectId, packageId }`; as funções de `scrum-service`, `backlog-service` e `sprint-service` recebem `ScopeRef`. `routes/scrum.ts` monta as mesmas rotas em `/:id/scrum` e `/:id/packages/:nodeId/scrum`. Impedimentos filtrados por `agile_scope_id`.
+- **`hybrid-service`:** `setExecutionMode` (HIB-01, antes do G2), `applyExecutionMode` (também usada pela CR `set_execution_mode`, que cancela as tarefas intocadas do pacote e passa as dependências externas para o bloco), `setPackageTeam`, `listPackages`, `assertPackageCanSprint` (TRD-04 fora da Execução; HIB-02), `syncAgileBlock` (HIB-03: %, status e datas reais da tarefa-bloco; recalcula a previsão), `evaluateSprintsBeyondPackage` (HIB-04, alerta ao Gerente por sprint) e `agilePackageGaps` (HIB-05).
+- **Integrações:** `tradReadable` aceita `hybrid`; criação do Híbrido pelo caminho do Tradicional; HIB-06 em `schedule-service` (tarefa em pacote ágil, mover ou arquivar o bloco) e na CR (`cancel_task` do bloco); HIB-03 em `recordProgress`; HIB-05 no aceite da entrega antes da TRD-10; horas na tarefa-bloco recusadas (TRD-18) e item de pacote só na Execução; TRD-17 ignora a tarefa-bloco; a varredura e o EVM incluem o Híbrido; CR aprovada reavalia a HIB-04. Rotas novas em `routes/traditional.ts`: `/wbs/:nodeId/execution-mode`, `/packages`, `/packages/:nodeId/team`.
+- **Testes:** `HIB.rules.test.ts` (26) + `hib-fixtures.ts`. Total: 233 + 1 `test.todo`.
+- **Web:** tipo Híbrido em "Novo projeto"; o Híbrido abre `TraditionalProject` com a aba **Pacotes ágeis** (`components/trad/PackagesTab.tsx`: seletor, cartão com % do pacote, término planejado e da baseline, time; diálogo "Time do pacote"; aviso HIB-04 com "Abrir change request", que abre o editor de CR já com "Mudar modo do pacote"; sub-abas Sprint, Product Backlog, Product Goal e DoD e Impedimentos reaproveitadas do Scrum com a chave `packageScope(projectId, nodeId)`). EAP: selo "Ágil" e ação "Execução ágil/preditiva" (`ExecutionModeDialog`). Cronograma: selo "Bloco ágil", sem lançar avanço nem adicionar tarefa no pacote ágil. `CrEditor`: operação "Mudar modo do pacote". Capturas nos dois temas em `docs/design/capturas-fatia7/`.
+- **e2e** `e2e/slice7.spec.ts` (3 testes): marcar pacote ágil na EAP, bloco no cronograma, time do pacote, % do pacote pelos itens Feitos (HIB-03), aviso HIB-04 com atalho de CR e aceite recusado com HIB-05.
+- **Revisão do spec-reviewer (08/12/2026):** HIB-01 a 06 implementadas e testadas; EV usa o % da tarefa-bloco (sem média). Corrigido, com teste:
+  - impedimento de pacote aparecia e era resolvido pela lista de issues do projeto (furava a SCR-18);
+  - entrega aceita ou cancelada ainda deixava mexer no backlog e nas sprints do pacote (agora somente leitura, como o aceite final);
+  - correção de registro mudava as datas reais da tarefa-bloco (recusa com HIB-03);
+  - a tela de Membros arquivava quem está no time do pacote (recusa listando o pacote);
+  - alerta de time acima de 10 pessoas valia para o Híbrido inteiro (agora por pacote);
+  - início real do bloco podia ficar no futuro (usa a data da Planning registrada, se anterior); `syncAgileBlock` agora trava o cronograma;
+  - o teste de "dois pacotes independentes" passou a usar dois pacotes ágeis de fato.
+
+Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
+- HIB-03: total = estimativas dos itens não descartados; item sem estimativa conta 0; total 0 → 0%. A tarefa-bloco fica em andamento desde a 1ª sprint iniciada (início real = início dela) e concluída (100%, término real = dia do último item Feito) quando não resta item ativo e há ao menos um Feito. Pacote com tudo descartado e nada Feito não conclui (a TRD-10 lista o bloco).
+- Marcar como ágil antes do G2 com tarefas no pacote é recusado com HIB-06 (listando as tarefas); desmarcar antes do G2 com itens no backlog é recusado com HIB-01; sem itens, arquiva o bloco, as dependências dele e o escopo.
+- Abrir a Planning e iniciar a sprint do pacote fora da Execução recusam com TRD-04; sem PO, SM ou DoD, com HIB-02 (a SCR-02 do Scrum fica atrás dela).
+- HIB-04: alerta por sprint (`entity_type = sprint`), dono = Gerente do projeto; avalia sprints iniciadas (inclusive encerradas) contra o término do bloco na baseline de maior versão.
+- Time do pacote: pessoas precisam ser membros do projeto (qualquer papel); PO ≠ SM e nenhum dos dois é Developer (SCR-01). O PO/SM do pacote não vira linha em `project_member`.
+- O PMO trocando PO/SM depois da 1ª sprint grava `method_action` com o motivo.
+- Entrega aceita ou cancelada deixa o pacote ágil dela somente leitura (backlog, sprints, DoD): extensão da decisão "aceite é final" de 07/12. Confirmar com o Igor.
+- Quem está no time de um pacote ágil não é arquivado do projeto pela tela de Membros enquanto não sair do time. Confirmar com o Igor.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -333,6 +361,14 @@ Escolhas de implementação da fatia 6 (sem regra nova, para revisão):
 | 07/12/2026 | Impedimento: qualquer pessoa do Scrum Team registra e atualiza; só o SM muda para resolvido ou fechado (teste SCR-18) |
 | 07/12/2026 | Review e Retro aceitam data a partir do início da sprint, até hoje (confirma o implementado) |
 | 07/12/2026 | Defeito (SCR-19) pode se vincular a qualquer item do backlog, não só a item Feito (teste SCR-19) |
+| 08/12/2026 | HIB-06: marcar o pacote como ágil cria nele uma única tarefa-bloco (duração em dias úteis, horas e custo digitados pelo Gerente), que entra em dependências, CPM, baseline e PV como qualquer tarefa; o % dela vem da HIB-03; itens do backlog nunca têm datas |
+| 08/12/2026 | Pacote ágil tem PO, SM e lista própria de Developers (pessoas já membros do projeto) |
+| 08/12/2026 | HIB-05 vale no aceite da entrega: recusado enquanto houver item do backlog de pacote ágil dela fora de Feito/Descartado (lista os itens) |
+| 08/12/2026 | Híbrido: backlog, PO/SM, DoD e Product Goal a partir do Planejamento; iniciar sprint só na Execução (depois do G2) |
+| 08/12/2026 | HIB-01 depois do G2: operação de CR `set_execution_mode`. Preditivo→ágil só se nenhuma tarefa do pacote teve avanço ou horas (tarefas canceladas, nasce a tarefa-bloco com duração/horas/custo da CR); ágil→preditivo só se o pacote nunca iniciou sprint; gera baseline vN+1 |
+| 08/12/2026 | HIB-04: término da sprint × término planejado da tarefa-bloco na baseline vigente; alerta ao iniciar a sprint, reavaliado a cada CR aprovada; atalho abre CR nova apontando o pacote |
+| 08/12/2026 | PMO e Gerente marcam o pacote como ágil e definem PO, SM e Developers até a primeira sprint; depois, trocar PO/SM só o PMO (motivo ≥ 15, auditado); Developers seguem com PMO e Gerente |
+| 08/12/2026 | Horas no pacote ágil só em item da sprint em andamento do pacote; a tarefa-bloco não recebe apontamento nem avanço digitado; o custo entra no AC do projeto |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -414,6 +450,11 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 7:
+  - CR `cancel_deliverable` cancela também a tarefa-bloco; o escopo fica somente leitura, mas não é arquivado.
+  - Sem teste de `startSprint` com PO/SM faltando (só a Planning), nem de HIB-04 com baseline v3+.
+  - Na tela larga, os rótulos "Pacotes ágeis" e "Baseline e CR" quebram em duas linhas na barra de abas.
+  - O dono do alerta HIB-04 é o Gerente; a notificação fica para a fatia 10.
 - Fatia 6:
   - Práticas da §3.6 que ficaram para depois: DoR, quadro com colunas configuráveis e WIP, velocity, burnup e previsão P50/P85 (a previsão entra na saúde da fatia 9).
   - Encerrar ou cancelar o projeto Scrum inteiro (fatia 9); saúde de sprint (§8.1) e notificações da §9.2 (fatias 9 e 10).

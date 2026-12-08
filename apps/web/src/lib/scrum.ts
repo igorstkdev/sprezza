@@ -21,8 +21,10 @@ export interface ScrumPerson {
   name: string;
 }
 export interface ScrumOverview {
-  productOwner: ScrumPerson;
-  scrumMaster: ScrumPerson;
+  /** Nulos num pacote ágil do Híbrido que ainda não tem time. */
+  packageId?: string | null;
+  productOwner: ScrumPerson | null;
+  scrumMaster: ScrumPerson | null;
   developers: ScrumPerson[];
   sprintLengthDays: number;
   practices: { estimation: EstimationMode; pointsSequence: number[] };
@@ -143,11 +145,14 @@ export interface Burndown {
   days: { date: string; ideal: number; remaining: number | null }[];
 }
 
+/** Chave de escopo de um pacote ágil do Híbrido: os mesmos hooks/componentes do Scrum passam a falar com /packages/:nodeId/scrum. */
+export const packageScope = (projectId: string, nodeId: string) => `${projectId}/packages/${nodeId}`;
+
 const base = (id: string) => `/api/projects/${id}/scrum`;
 export const scrumUrl = base;
 
-export const useScrum = (id: string) =>
-  useQuery({ queryKey: ["scrum", id, "overview"], queryFn: () => api<ScrumOverview>("GET", base(id)) });
+export const useScrum = (id: string, enabled = true) =>
+  useQuery({ queryKey: ["scrum", id, "overview"], queryFn: () => api<ScrumOverview>("GET", base(id)), enabled });
 export const useBacklog = (id: string) =>
   useQuery({ queryKey: ["scrum", id, "backlog"], queryFn: () => api<BacklogItem[]>("GET", `${base(id)}/backlog`) });
 export const useBacklogItem = (id: string, itemId: string | null) =>
@@ -181,8 +186,12 @@ export function useRefreshScrum(id: string) {
   const qc = useQueryClient();
   return useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["scrum", id] });
-    void qc.invalidateQueries({ queryKey: ["members", id] });
+    const realId = id.split("/packages/")[0]!;
+    void qc.invalidateQueries({ queryKey: ["members", realId] });
     void qc.invalidateQueries({ queryKey: ["alerts"] });
+    if (id.includes("/packages/")) {
+      for (const k of ["schedule", "evm", "wbs", "packages"]) void qc.invalidateQueries({ queryKey: [k, realId] });
+    }
   }, [qc, id]);
 }
 

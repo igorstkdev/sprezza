@@ -79,7 +79,7 @@ export function ImpedimentDialog({
   const toast = useToast();
   const sprints = useSprints(projectId);
   const backlog = useBacklog(projectId);
-  const people = [overview.productOwner, overview.scrumMaster, ...overview.developers];
+  const people = [overview.productOwner, overview.scrumMaster, ...overview.developers].filter((x): x is NonNullable<typeof x> => !!x);
   const [f, setF] = useState({
     title: imp?.title ?? "",
     description: imp?.description ?? "",

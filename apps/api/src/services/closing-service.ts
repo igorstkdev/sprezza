@@ -17,6 +17,7 @@ import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
+import { agilePackageGaps } from "./hybrid-service.js";
 import { evaluateOverload } from "./allocation-service.js";
 import { selectWbs } from "./schedule-service.js";
 import { tradReadable, type TradAccess } from "./traditional-service.js";
@@ -48,6 +49,11 @@ export function acceptDeliverable(db: Db, auth: AuthCtx, projectId: string, node
     }
     if (node.deliverableStatus === "cancelled") {
       throw new RuleError(422, "VALIDATION", `A entrega ${label} foi cancelada pela ${node.cancelledByCrCode}.`, ["Entrega não cancelada"]);
+    }
+    // HIB-05: o pacote ágil só é aceito com o backlog concluído ou com os restantes descartados pelo PO.
+    const agile = await agilePackageGaps(tx, nodeId);
+    if (agile.length) {
+      throw new RuleError(422, "HIB-05", `A entrega ${label} tem itens ativos no backlog de pacote ágil.`, agile);
     }
     const open = await tx.execute<{ code: string; name: string; status: TaskStatus } & Record<string, unknown>>(
       sql`select t.code, t.name, t.status::text as status

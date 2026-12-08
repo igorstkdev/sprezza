@@ -426,6 +426,16 @@ export const crOperationSchema = z.discriminatedUnion("op", [
     acceptanceCriteria: text,
     dictionary: text,
   }),
+  /** HIB-01 (fatia 7): muda o modo de execução de um pacote depois do G2. Para ágil, os dados da tarefa-bloco. */
+  z.object({
+    op: z.literal("set_execution_mode"),
+    wbsNodeId: z.string().uuid(),
+    mode: z.enum(["predictive", "agile"]),
+    durationDays: z.number().int().min(1).max(3650).optional(),
+    plannedHours: z.number().nonnegative().nullish(),
+    plannedCost: z.number().nonnegative().nullish(),
+    responsiblePersonId: z.string().uuid().nullish(),
+  }),
   z.object({
     op: z.literal("update_wbs_node"),
     wbsNodeId: z.string().uuid(),
@@ -618,3 +628,25 @@ export const sprintCancelSchema = z.object({ reason: z.string().default("") });
 /** SCR-17: liga a ação da Retro a um item do backlog. */
 export const retroActionLinkSchema = z.object({ backlogItemId: z.string().uuid().nullable() });
 export const retroActionStatusSchema = z.object({ status: z.enum(["open", "done"]) });
+
+/** HIB-01 / HIB-06 (fatia 7): pacote de trabalho do Híbrido em execução ágil ou preditiva. */
+export const executionModeInputSchema = z.object({
+  mode: z.enum(["predictive", "agile"]),
+  /** Tarefa-bloco do pacote ágil (decisão do Igor, 08/12/2026). */
+  durationDays: z.number().int().min(1).max(3650).optional(),
+  plannedHours: z.number().nonnegative().nullish(),
+  plannedCost: z.number().nonnegative().nullish(),
+  responsiblePersonId: z.string().uuid().nullish(),
+});
+export type ExecutionModeInput = z.infer<typeof executionModeInputSchema>;
+
+/** Time do pacote ágil: PO, SM e Developers (pessoas membros do projeto). Troca de PO/SM depois da 1ª sprint: só o PMO, com motivo. */
+export const packageTeamInputSchema = z.object({
+  productOwnerPersonId: z.string().uuid().nullish(),
+  scrumMasterPersonId: z.string().uuid().nullish(),
+  developerPersonIds: z.array(z.string().uuid()).max(100).optional(),
+  sprintLengthDays: z.number().int().min(SPRINT_LENGTH_MIN_DAYS).max(SPRINT_LENGTH_MAX_DAYS).optional(),
+  estimation: z.enum(ESTIMATION_MODES).optional(),
+  reason: z.string().trim().optional(),
+});
+export type PackageTeamInput = z.infer<typeof packageTeamInputSchema>;

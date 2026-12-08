@@ -13,6 +13,7 @@ import { BlockedPanel } from "../BlockedPanel";
 import { Dialog } from "../Dialog";
 import { SelectField, TextAreaField, TextField } from "../TextField";
 import { StatusPill } from "../StatusPill";
+import { ExecutionModeDialog } from "./ExecutionModeDialog";
 import { useToast } from "../Toast";
 
 const CHILD_KIND: Record<WbsKind, WbsKind | null> = { phase: "deliverable", deliverable: "work_package", work_package: null };
@@ -26,9 +27,9 @@ const iconBtn =
   "inline-flex items-center justify-center size-7 rounded-sm border border-transparent bg-transparent text-text-muted cursor-pointer " +
   "transition-colors duration-150 ease-out hover:enabled:bg-surface-muted hover:enabled:text-text disabled:opacity-40 disabled:cursor-not-allowed";
 
-type Dlg = { mode: "add"; kind: WbsKind; parent: WbsNode | null } | { mode: "rename"; node: WbsNode } | { mode: "dict"; node: WbsNode };
+type Dlg = { mode: "mode"; node: WbsNode } | { mode: "add"; kind: WbsKind; parent: WbsNode | null } | { mode: "rename"; node: WbsNode } | { mode: "dict"; node: WbsNode };
 
-export function WbsTab({ projectId, phase }: { projectId: string; phase: ProjectPhase }) {
+export function WbsTab({ projectId, phase, hybrid = false }: { projectId: string; phase: ProjectPhase; hybrid?: boolean }) {
   const wbs = useWbs(projectId);
   const refresh = useRefreshTrad(projectId);
   const toast = useToast();
@@ -116,10 +117,16 @@ export function WbsTab({ projectId, phase }: { projectId: string; phase: Project
                             <StatusPill tone="good">{t.trad.wbs.acceptedBy(n.acceptedByName ?? "—", fmtDate(n.acceptedAt))}</StatusPill>
                           )}
                           {n.kind === "deliverable" && n.deliverableStatus === "cancelled" && <StatusPill tone="critical">{t.trad.wbs.cancelledBy(n.cancelledByCrCode ?? "CR")}</StatusPill>}
+                          {hybrid && n.kind === "work_package" && n.executionMode === "agile" && <StatusPill tone="accent">{t.trad.wbs.agile}</StatusPill>}
                           {n.kind === "work_package" && n.packageCompleted && <StatusPill tone="good">{t.trad.wbs.completed}</StatusPill>}
                           {n.kind === "deliverable" && n.deliverableStatus === "open" && personId && n.accountablePersonId === personId && (
                             <Button size="sm" onClick={() => void act(() => api("POST", `/api/projects/${projectId}/wbs/${n.id}/accept`), t.trad.wbs.accepted)}>
                               {t.trad.wbs.accept}
+                            </Button>
+                          )}
+                          {hybrid && canEdit && n.kind === "work_package" && (
+                            <Button size="sm" variant="ghost" data-testid="wbs-execution-mode" onClick={() => setDlg({ mode: "mode", node: n })}>
+                              {n.executionMode === "agile" ? t.trad.wbs.setPredictive : t.trad.wbs.setAgile}
                             </Button>
                           )}
                           {canEdit && child && (
@@ -209,6 +216,18 @@ export function WbsTab({ projectId, phase }: { projectId: string; phase: Project
               refresh();
             })
           }
+        />
+      )}
+      {dlg?.mode === "mode" && (
+        <ExecutionModeDialog
+          projectId={projectId}
+          node={dlg.node}
+          onClose={() => setDlg(null)}
+          onDone={() => {
+            toast(t.trad.wbs.modeDone);
+            setError(null);
+            refresh();
+          }}
         />
       )}
       {dlg?.mode === "dict" && <DictionaryDialog projectId={projectId} node={dlg.node} canEdit={canEdit} onClose={() => setDlg(null)} onSaved={refresh} />}

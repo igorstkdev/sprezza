@@ -19,6 +19,7 @@ import { brDate } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
 import { assertManagesProject, getProject } from "./project-service.js";
 import { assertScrumMember, evaluateTeamSize } from "./scrum-service.js";
+import { assertNotInPackageTeam } from "./hybrid-service.js";
 import { evaluateOverdue, orgToday } from "./simple-rules-service.js";
 
 /**
@@ -198,6 +199,7 @@ export function archiveMember(db: Db, auth: AuthCtx, projectId: string, id: stri
     const cur = await getOne(tx, projectId, id);
     await assertNotRequiredRole(tx, projectId, cur.role);
     await assertScrumMember(tx, projectId, cur.personId, cur.role, false);
+    await assertNotInPackageTeam(tx, projectId, cur.personId, id);
     await tx.update(projectMember).set({ archivedAt: sql`now()` }).where(eq(projectMember.id, id));
     await evaluateTeamSize(tx, projectId);
     const warnings = await evaluateOverload(tx, cur.personId);

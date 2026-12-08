@@ -255,7 +255,7 @@ function PackageRows({
               <span className="num text-text-muted mr-2">{pkg.code}</span>
               {pkg.name}
             </span>
-            {canEdit && (
+            {canEdit && pkg.executionMode !== "agile" && (
               <span className="flex gap-1.5 font-normal">
                 <Button size="sm" onClick={() => onAdd("task")}>
                   <Plus size={14} strokeWidth={1.5} aria-hidden />
@@ -298,6 +298,11 @@ function PackageRows({
             <td className={cell}>
               <div className="flex flex-wrap items-center gap-1">
                 {task.kind === "milestone" && <StatusPill tone="accent">{t.trad.schedule.milestone}</StatusPill>}
+                {task.isAgileBlock && (
+                  <span title={t.trad.schedule.agileBlockHint}>
+                    <StatusPill tone="accent">{t.trad.schedule.agileBlock}</StatusPill>
+                  </span>
+                )}
                 {task.reworkOfTaskId && <StatusPill tone="neutral">{t.trad.exec.rework}</StatusPill>}
                 {task.corrected && (
                   <button
@@ -388,7 +393,7 @@ function PackageRows({
               />
             </td>
             <td className={`${cell} whitespace-nowrap sticky right-0 bg-surface border-l border-border`}>
-              {exec && task.status !== "cancelled" && (
+              {exec && task.status !== "cancelled" && !task.isAgileBlock && (
                 <div className="flex justify-end">
                   <button
                     type="button"

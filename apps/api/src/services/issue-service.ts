@@ -64,7 +64,9 @@ async function selectIssues(tx: Tx, projectId: string, id?: string): Promise<Iss
         left join person pe on pe.id = i.owner_person_id
         left join risk r on r.id = i.risk_id
         left join task t on t.id = i.task_id
-        where i.project_id = ${projectId} and i.archived_at is null ${id ? sql`and i.id = ${id}` : sql``}
+        where i.project_id = ${projectId} and i.archived_at is null
+          -- Fatia 7: impedimento de pacote ágil é do Scrum Team do pacote (SCR-18), não da lista de issues.
+          and i.agile_scope_id is null ${id ? sql`and i.id = ${id}` : sql``}
         order by array_position(array['critical','high','medium','low']::text[], i.priority::text), i.code`,
   );
   return r.rows;

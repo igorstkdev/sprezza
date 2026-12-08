@@ -125,7 +125,7 @@ export function RetroView({ projectId, overview, detail, setWarnings }: SprintVi
   const [toImprove, setToImprove] = useState("");
   const [actions, setActions] = useState<{ description: string; ownerPersonId: string }[]>([{ description: "", ownerPersonId: "" }]);
   const retro = detail.events.find((e) => e.kind === "retro");
-  const people = [overview.productOwner, overview.scrumMaster, ...overview.developers];
+  const people = [overview.productOwner, overview.scrumMaster, ...overview.developers].filter((x): x is NonNullable<typeof x> => !!x);
 
   async function submit(e: FormEvent) {
     e.preventDefault();

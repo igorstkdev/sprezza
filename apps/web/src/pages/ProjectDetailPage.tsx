@@ -54,8 +54,8 @@ export function ProjectDetailPage() {
       {p &&
         (p.type === "simple" ? (
           <SimpleProject projectId={id} />
-        ) : p.type === "traditional" ? (
-          <TraditionalProject projectId={id} />
+        ) : p.type === "traditional" || p.type === "hybrid" ? (
+          <TraditionalProject projectId={id} hybrid={p.type === "hybrid"} />
         ) : p.type === "scrum" ? (
           <ScrumProject projectId={id} />
         ) : (

@@ -13,7 +13,7 @@ import { Dialog } from "../Dialog";
 import { SelectField, TextAreaField, TextField } from "../TextField";
 
 type OpType = CrOp["op"];
-const OP_TYPES: OpType[] = ["update_task", "create_task", "cancel_task", "cancel_deliverable", "add_dependency", "remove_dependency", "create_wbs_node", "update_wbs_node"];
+const OP_TYPES: OpType[] = ["update_task", "create_task", "cancel_task", "cancel_deliverable", "add_dependency", "remove_dependency", "create_wbs_node", "update_wbs_node", "set_execution_mode"];
 /** Estado de um formulário de operação: tudo texto; vira número só ao salvar. */
 interface OpState {
   op: OpType;
@@ -84,6 +84,15 @@ function toOp(o: OpState): CrOp {
       put("acceptanceCriteria", text(v.acceptanceCriteria));
       put("dictionary", text(v.dictionary));
       break;
+    case "set_execution_mode":
+      put("wbsNodeId", v.wbsNodeId);
+      put("mode", v.mode || "agile");
+      if ((v.mode || "agile") === "agile") {
+        put("durationDays", num(v.durationDays));
+        put("plannedHours", num(v.plannedHours));
+        put("plannedCost", num(v.plannedCost));
+      }
+      break;
     case "update_wbs_node":
       put("wbsNodeId", v.wbsNodeId);
       put("name", text(v.name));
@@ -97,12 +106,24 @@ function toOp(o: OpState): CrOp {
 
 function defaults(op: OpType): OpState {
   const v: Record<string, string> =
-    op === "create_task" ? { kind: "task", durationDays: "1" } : op === "add_dependency" ? { type: "fs", lagDays: "0" } : op === "create_wbs_node" ? { kind: "work_package" } : {};
+    op === "create_task" ? { kind: "task", durationDays: "1" } : op === "add_dependency" ? { type: "fs", lagDays: "0" } : op === "create_wbs_node" ? { kind: "work_package" } : op === "set_execution_mode" ? { mode: "agile" } : {};
   return { op, v };
 }
 
 /** Editor da change request: texto + lista de operações. O impacto vem do servidor ao salvar. */
-export function CrEditor({ projectId, cr, onClose, onSaved }: { projectId: string; cr: ChangeRequest | null; onClose: () => void; onSaved: () => void }) {
+export function CrEditor({
+  projectId,
+  cr,
+  initialOps,
+  onClose,
+  onSaved,
+}: {
+  projectId: string;
+  cr: ChangeRequest | null;
+  initialOps?: CrOp[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const schedule = useSchedule(projectId);
   const wbs = useWbs(projectId);
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
@@ -112,7 +133,7 @@ export function CrEditor({ projectId, cr, onClose, onSaved }: { projectId: strin
     justification: cr?.justification ?? "",
     alternatives: cr?.alternatives ?? "",
   });
-  const [ops, setOps] = useState<OpState[]>(() => (cr?.operations ?? []).map(hydrate));
+  const [ops, setOps] = useState<OpState[]>(() => (cr?.operations ?? initialOps ?? []).map(hydrate));
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -310,6 +331,35 @@ export function CrEditor({ projectId, cr, onClose, onSaved }: { projectId: strin
                     <SelectField label={t.trad.cr.f.responsible} value={g("responsiblePersonId")} onChange={on("responsiblePersonId")} options={personOpts.slice(1)} />
                     <TextField label={t.trad.cr.f.acceptance} value={g("acceptanceCriteria")} onChange={on("acceptanceCriteria")} />
                     <TextField label={t.trad.cr.f.dictionary} value={g("dictionary")} onChange={on("dictionary")} />
+                  </div>
+                )}
+                {o.op === "set_execution_mode" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <SelectField
+                        label={t.trad.cr.f.modePackage}
+                        value={g("wbsNodeId")}
+                        onChange={on("wbsNodeId")}
+                        required
+                        options={[{ value: "", label: t.trad.cr.f.choose }, ...nodeOpts("work_package")]}
+                      />
+                    </div>
+                    <SelectField
+                      label={t.trad.cr.f.modeLabel}
+                      value={g("mode") || "agile"}
+                      onChange={on("mode")}
+                      options={[
+                        { value: "agile", label: t.trad.cr.f.modeAgile },
+                        { value: "predictive", label: t.trad.cr.f.modePredictive },
+                      ]}
+                    />
+                    {(g("mode") || "agile") === "agile" && (
+                      <>
+                        {numField("durationDays", t.trad.cr.f.duration)}
+                        {numField("plannedHours", t.trad.cr.f.hours)}
+                        {numField("plannedCost", t.trad.cr.f.cost)}
+                      </>
+                    )}
                   </div>
                 )}
                 {o.op === "update_wbs_node" && (

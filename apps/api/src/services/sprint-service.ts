@@ -38,10 +38,12 @@ import {
   assertRole,
   currentDod,
   scrumAccess,
+  type ScopeRef,
   selectImpediments,
   type ScrumAccess,
 } from "./scrum-service.js";
 import { orgToday } from "./simple-rules-service.js";
+import { assertPackageCanSprint, evaluateSprintsBeyondPackage, syncAgileBlock } from "./hybrid-service.js";
 
 export interface SprintDto {
   id: string;
@@ -217,7 +219,7 @@ async function scr17(tx: Tx, a: ScrumAccess, sp: SprintDto): Promise<RuleWarning
 
 // ---------------------------------------------------------------- leitura
 
-export function listSprints(db: Db, auth: AuthCtx, projectId: string) {
+export function listSprints(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const r = await tx.execute<SprintDto & Record<string, unknown>>(
@@ -244,7 +246,7 @@ async function detail(tx: Tx, a: ScrumAccess, id: string) {
     sql`select id, kind::text as kind, held_on::text as "heldOn", duration_minutes as "durationMinutes", notes, data
         from sprint_event where sprint_id = ${id} and archived_at is null order by held_on, created_at`,
   );
-  const impediments = await selectImpediments(tx, a.projectId, sql`and i.sprint_id = ${id}`);
+  const impediments = await selectImpediments(tx, a.scopeId, sql`and i.sprint_id = ${id}`);
   const prev = await previousActions(tx, a, sp);
   return {
     sprint: sp,
@@ -254,7 +256,7 @@ async function detail(tx: Tx, a: ScrumAccess, id: string) {
     // SCR-18: aberto fica visível até ser resolvido, inclusive o de sprint anterior.
     openImpediments: ["closed", "cancelled"].includes(sp.state)
       ? []
-      : await selectImpediments(tx, a.projectId, OPEN_IMPEDIMENT),
+      : await selectImpediments(tx, a.scopeId, OPEN_IMPEDIMENT),
     retroActions: await retroActions(tx, sql`ra.sprint_id = ${id}`),
     previousSprintNumber: prev.number,
     previousRetroActions: prev.actions,
@@ -263,17 +265,18 @@ async function detail(tx: Tx, a: ScrumAccess, id: string) {
   };
 }
 
-export function getSprint(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function getSprint(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => detail(tx, await scrumAccess(tx, auth, projectId), id));
 }
 
 // ---------------------------------------------------------------- Planning
 
 /** SCR-02 (DoD), SCR-04 (uma sprint aberta) e SCR-16 (anterior encerrada). */
-export function openPlanning(db: Db, auth: AuthCtx, projectId: string) {
+export function openPlanning(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "abre a Planning");
+    await assertPackageCanSprint(tx, a);
     await tx.execute(sql`select 1 from agile_scope where id = ${a.scopeId} for update`);
     const open = await tx.execute<{ number: number; state: SprintState } & Record<string, unknown>>(
       sql`select number, state::text as state from sprint
@@ -308,7 +311,7 @@ export function openPlanning(db: Db, auth: AuthCtx, projectId: string) {
 }
 
 /** Sprint Goal, plano e datas. Goal e datas só na Planning (SCR-05, SCR-06); o plano é dos Developers. */
-export function updatePlanning(db: Db, auth: AuthCtx, projectId: string, id: string, input: SprintPlanningInput) {
+export function updatePlanning(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: SprintPlanningInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "edita a sprint");
@@ -339,7 +342,7 @@ export function updatePlanning(db: Db, auth: AuthCtx, projectId: string, id: str
  * Item na sprint. Na Planning, qualquer pessoa do Scrum Team seleciona itens
  * Refinados. Durante a execução, só o PO, com registro da renegociação (SCR-08).
  */
-export function addItem(db: Db, auth: AuthCtx, projectId: string, id: string, itemId: string, note: string | null | undefined) {
+export function addItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, itemId: string, note: string | null | undefined) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const sp = await loadSprint(tx, a, id, true);
@@ -373,7 +376,7 @@ export function addItem(db: Db, auth: AuthCtx, projectId: string, id: string, it
 }
 
 /** Tira o item da sprint ainda na Planning: volta a Refinado. */
-export function removeItem(db: Db, auth: AuthCtx, projectId: string, id: string, itemId: string) {
+export function removeItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, itemId: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "edita a seleção da Planning");
@@ -388,10 +391,11 @@ export function removeItem(db: Db, auth: AuthCtx, projectId: string, id: string,
 }
 
 /** SCR-03: Sprint Goal, ao menos 1 item e plano. A Planning fica registrada com o timebox (SCR-20). */
-export function startSprint(db: Db, auth: AuthCtx, projectId: string, id: string, input: SprintEventInput) {
+export function startSprint(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: SprintEventInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "inicia a sprint");
+    await assertPackageCanSprint(tx, a);
     const sp = await loadSprint(tx, a, id, true);
     assertState(sp, ["planning"], "não pode ser iniciada");
     const items = await sprintItems(tx, a, sp);
@@ -414,13 +418,19 @@ export function startSprint(db: Db, auth: AuthCtx, projectId: string, id: string
     await setAuditTag(tx, "state_change", null);
     await tx.execute(sql`update sprint set state = 'active', started_at = now() where id = ${id}`);
     await setAuditTag(tx, null, null);
-    return { sprint: await loadSprint(tx, a, id), warnings: [...warnings, ...ev.warnings] };
+    // Híbrido: o pacote começa com a 1ª sprint (HIB-03) e a sprint é comparada com o pacote (HIB-04).
+    const hib: RuleWarning[] = [];
+    if (a.packageId) {
+      await syncAgileBlock(tx, a);
+      hib.push(...(await evaluateSprintsBeyondPackage(tx, a.projectId, id)));
+    }
+    return { sprint: await loadSprint(tx, a, id), warnings: [...warnings, ...ev.warnings, ...hib] };
   });
 }
 
 // ---------------------------------------------------------------- Daily e impedimentos
 
-export function registerDaily(db: Db, auth: AuthCtx, projectId: string, id: string, input: SprintEventInput) {
+export function registerDaily(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: SprintEventInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "registra a Daily");
@@ -433,7 +443,7 @@ export function registerDaily(db: Db, auth: AuthCtx, projectId: string, id: stri
 // ---------------------------------------------------------------- Review (SCR-11, 13, 18)
 
 /** SCR-13: Review só a partir da data de término (cancelada não tem Review). Só o SM. */
-export function openReview(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function openReview(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["sm"], "abre a Review");
@@ -453,7 +463,7 @@ export function openReview(db: Db, auth: AuthCtx, projectId: string, id: string)
 }
 
 /** Registro da Review: só itens Feitos são apresentados (SCR-11); impedimentos abertos são listados (SCR-18). */
-export function registerReview(db: Db, auth: AuthCtx, projectId: string, id: string, input: ReviewInput) {
+export function registerReview(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: ReviewInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["sm"], "registra a Review");
@@ -470,7 +480,7 @@ export function registerReview(db: Db, auth: AuthCtx, projectId: string, id: str
         (i) => `${itemLabel(i)} (situação: ${BACKLOG_ITEM_STATUS_LABELS[i.status]})`,
       ));
     }
-    const open = await selectImpediments(tx, a.projectId, OPEN_IMPEDIMENT);
+    const open = await selectImpediments(tx, a.scopeId, OPEN_IMPEDIMENT);
     return recordEvent(tx, a, sp, "review", input, {
       presentedItemIds: presented,
       feedback: input.feedback?.trim() || null,
@@ -488,7 +498,7 @@ async function eventData(tx: Tx, sprintId: string, kind: SprintEventKind): Promi
 }
 
 /** SCR-12: Retro só abre com a Review registrada (itens, feedback, ajustes). Só o SM. */
-export function openRetro(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function openRetro(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["sm"], "abre a Retro");
@@ -511,7 +521,7 @@ export function openRetro(db: Db, auth: AuthCtx, projectId: string, id: string) 
 // ---------------------------------------------------------------- Retro e encerramento (SCR-14, 15)
 
 /** O SM registra a Retro; as ações de melhoria são acrescentadas. */
-export function registerRetro(db: Db, auth: AuthCtx, projectId: string, id: string, input: RetroInput) {
+export function registerRetro(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: RetroInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["sm"], "registra a Retro");
@@ -544,7 +554,7 @@ async function returnUnfinished(tx: Tx, sprintId: string, started = true) {
   );
 }
 
-export function closeSprint(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function closeSprint(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["sm"], "encerra a sprint");
@@ -567,7 +577,7 @@ export function closeSprint(db: Db, auth: AuthCtx, projectId: string, id: string
 }
 
 /** SCR-07: só o PO cancela, com motivo. Itens não Feitos voltam; cancelada é final. */
-export function cancelSprint(db: Db, auth: AuthCtx, projectId: string, id: string, reason: string) {
+export function cancelSprint(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, reason: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "cancela a sprint", "SCR-07");
@@ -596,7 +606,7 @@ async function loadAction(tx: Tx, a: ScrumAccess, id: string) {
 }
 
 /** Liga a ação a um item do backlog: assim ela entra no Sprint Backlog seguinte (SCR-17). */
-export function linkRetroAction(db: Db, auth: AuthCtx, projectId: string, id: string, itemId: string | null) {
+export function linkRetroAction(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, itemId: string | null) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "liga ações da Retro ao backlog");
@@ -615,7 +625,7 @@ export function linkRetroAction(db: Db, auth: AuthCtx, projectId: string, id: st
   });
 }
 
-export function setRetroActionStatus(db: Db, auth: AuthCtx, projectId: string, id: string, status: "open" | "done") {
+export function setRetroActionStatus(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, status: "open" | "done") {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "atualiza ações da Retro");
@@ -631,7 +641,7 @@ export function setRetroActionStatus(db: Db, auth: AuthCtx, projectId: string, i
  * Burndown calculado (nunca digitado): restante por dia, em pontos/horas
  * quando o projeto estima, ou em número de itens. Dias futuros ficam nulos.
  */
-export function burndown(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function burndown(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const sp = await loadSprint(tx, a, id);

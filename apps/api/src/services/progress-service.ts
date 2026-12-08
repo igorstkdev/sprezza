@@ -30,12 +30,18 @@ export function recordProgress(db: Db, auth: AuthCtx, projectId: string, taskId:
     await getTask(tx, projectId, taskId);
     const r = await tx.execute<{
       status: string; percent: number | null; actualStart: string | null; actualFinish: string | null; responsible: string | null;
+      block: boolean;
     } & Record<string, unknown>>(
       sql`select status::text as status, percent_complete::float8 as percent, actual_start::text as "actualStart",
-            actual_finish::text as "actualFinish", responsible_person_id as responsible
+            actual_finish::text as "actualFinish", responsible_person_id as responsible, is_agile_block as block
           from task where id = ${taskId}`,
     );
     const cur = r.rows[0]!;
+    if (cur.block) {
+      throw new RuleError(422, "HIB-03", "O avanço do pacote ágil é calculado pelos itens Feitos do backlog do pacote.", [
+        "Concluir itens do Product Backlog do pacote",
+      ]);
+    }
     const allowed =
       auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (!!cur.responsible && cur.responsible === auth.personId));
     if (!allowed) {

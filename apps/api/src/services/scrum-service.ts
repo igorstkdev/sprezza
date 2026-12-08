@@ -36,13 +36,25 @@ export interface ScrumPractices {
   pointsSequence: number[];
 }
 
+/**
+ * Escopo ágil pedido pela rota: o id do projeto Scrum, ou o pacote ágil de um
+ * Híbrido (fatia 7). Todas as regras SCR valem por escopo (§13).
+ */
+export type ScopeRef = string | { projectId: string; packageId: string };
+
 export interface ScrumAccess {
   projectId: string;
   projectCode: string;
   scopeId: string;
   status: string;
-  poId: string;
-  smId: string;
+  /** Pacote ágil do Híbrido (null no projeto Scrum). */
+  packageId: string | null;
+  /** Fase do Híbrido (null no Scrum). */
+  phase: string | null;
+  /** Híbrido: a entrega do pacote foi aceita (final) ou cancelada por CR. */
+  deliverableClosed: boolean;
+  poId: string | null;
+  smId: string | null;
   developerIds: string[];
   sprintLengthDays: number;
   practices: ScrumPractices;
@@ -59,35 +71,52 @@ function practicesOf(raw: unknown): ScrumPractices {
   };
 }
 
-/** Projeto Scrum visível a quem pede (USR-05), com o escopo e os papéis de quem age. */
-export async function scrumAccess(tx: Tx, auth: AuthCtx, projectId: string): Promise<ScrumAccess> {
+/** Projeto Scrum ou pacote ágil visível a quem pede (USR-05), com o escopo e os papéis de quem age. */
+export async function scrumAccess(tx: Tx, auth: AuthCtx, ref: ScopeRef): Promise<ScrumAccess> {
+  const projectId = typeof ref === "string" ? ref : ref.projectId;
+  const packageId = typeof ref === "string" ? null : ref.packageId;
   const r = await tx.execute<
     {
-      code: string; status: string; scope_id: string; po: string; sm: string; len: number; practices: unknown;
-      devs: string[] | null; visible: boolean;
+      code: string; status: string; phase: string | null; scope_id: string; po: string | null; sm: string | null; len: number;
+      practices: unknown; devs: string[] | null; visible: boolean; closed: boolean;
     } & Record<string, unknown>
   >(
-    sql`select p.code, p.status::text as status, a.id as scope_id, a.product_owner_id as po, a.scrum_master_id as sm,
-               a.sprint_length_days as len, a.practices,
+    packageId === null
+      ? sql`select p.code, p.status::text as status, null::text as phase, false as closed, a.id as scope_id, a.product_owner_id as po,
+               a.scrum_master_id as sm, a.sprint_length_days as len, a.practices,
                (select array_agg(m.person_id) from project_member m
                  where m.project_id = p.id and m.role = 'developer' and m.archived_at is null) as devs,
                ${visibleTo(auth)} as visible
-        from project p join agile_scope a on a.project_id = p.id and a.wbs_node_id is null and a.archived_at is null
-        where p.id = ${projectId} and p.type = 'scrum' and p.archived_at is null`,
+            from project p join agile_scope a on a.project_id = p.id and a.wbs_node_id is null and a.archived_at is null
+            where p.id = ${projectId} and p.type = 'scrum' and p.archived_at is null`
+      : sql`select p.code, p.status::text as status, p.phase::text as phase, a.id as scope_id, a.product_owner_id as po,
+               (d.accepted_at is not null or d.cancelled_at is not null) as closed,
+               a.scrum_master_id as sm, a.sprint_length_days as len, a.practices,
+               (select array_agg(m.person_id) from agile_scope_member m
+                 where m.agile_scope_id = a.id and m.archived_at is null) as devs,
+               ${visibleTo(auth)} as visible
+            from project p
+            join wbs_node w on w.project_id = p.id and w.id = ${packageId} and w.execution_mode = 'agile' and w.archived_at is null
+            join agile_scope a on a.wbs_node_id = w.id and a.archived_at is null
+            left join wbs_node d on d.id = w.parent_id
+            where p.id = ${projectId} and p.type = 'hybrid' and p.archived_at is null`,
   );
   const row = r.rows[0];
-  if (!row) throw notFound("Projeto Scrum");
+  if (!row) throw notFound(packageId === null ? "Projeto Scrum" : "Pacote ágil");
   if (!row.visible) throw new RuleError(403, "USR-05", "Você não tem acesso a este projeto.", ["Ser membro do projeto"]);
   const devs = row.devs ?? [];
   const roles = new Set<ScrumRole>();
-  if (row.po === auth.personId) roles.add("po");
-  if (row.sm === auth.personId) roles.add("sm");
+  if (row.po && row.po === auth.personId) roles.add("po");
+  if (row.sm && row.sm === auth.personId) roles.add("sm");
   if (devs.includes(auth.personId)) roles.add("dev");
   return {
     projectId,
     projectCode: row.code,
     scopeId: row.scope_id,
     status: row.status,
+    packageId,
+    phase: row.phase,
+    deliverableClosed: row.closed,
     poId: row.po,
     smId: row.sm,
     developerIds: devs,
@@ -101,6 +130,12 @@ export async function scrumAccess(tx: Tx, auth: AuthCtx, projectId: string): Pro
 export function assertActiveProject(a: ScrumAccess): void {
   if (a.status !== "active") {
     throw new RuleError(422, "VALIDATION", "O projeto não está ativo.", ["Projeto ativo"]);
+  }
+  // Híbrido: o aceite da entrega é final (decisão do Igor, 07/12/2026); entrega cancelada também não muda.
+  if (a.deliverableClosed) {
+    throw new RuleError(422, "VALIDATION", "A entrega deste pacote ágil foi aceita ou cancelada: o pacote não muda mais.", [
+      "Entrega do pacote aberta",
+    ]);
   }
 }
 
@@ -119,6 +154,14 @@ export function assertRole(auth: AuthCtx, a: ScrumAccess, allowed: ScrumRole[], 
 
 /** §3.1: o Scrum Team costuma ter até 10 pessoas; acima disso, alerta (não bloqueia). */
 export async function evaluateTeamSize(tx: Tx, projectId: string): Promise<RuleWarning[]> {
+  // Só o projeto Scrum tem time no projeto; o Híbrido avalia o time de cada pacote (hybrid-service).
+  const scrum = await tx.execute(
+    sql`select 1 from agile_scope where project_id = ${projectId} and wbs_node_id is null and archived_at is null`,
+  );
+  if (!scrum.rows.length) {
+    await resolveAlert(tx, TEAM_SIZE, projectId);
+    return [];
+  }
   const r = await tx.execute<{ n: number; sm: string } & Record<string, unknown>>(
     sql`select count(distinct x.person_id)::int as n, (select scrum_master_id from agile_scope
                where project_id = ${projectId} and wbs_node_id is null and archived_at is null) as sm
@@ -222,8 +265,10 @@ export async function assertScrumMember(tx: Tx, projectId: string, personId: str
 export interface ScrumOverview {
   projectId: string;
   scopeId: string;
-  productOwner: { personId: string; name: string };
-  scrumMaster: { personId: string; name: string };
+  /** Pacote ágil do Híbrido (null no Scrum). */
+  packageId: string | null;
+  productOwner: { personId: string; name: string } | null;
+  scrumMaster: { personId: string; name: string } | null;
   developers: { personId: string; name: string }[];
   sprintLengthDays: number;
   practices: ScrumPractices;
@@ -236,7 +281,8 @@ export interface ScrumOverview {
 
 async function overview(tx: Tx, a: ScrumAccess): Promise<ScrumOverview> {
   const people = await tx.execute<{ id: string; name: string } & Record<string, unknown>>(
-    sql`select id, name from person where id = any(${pgUuidArray([a.poId, a.smId, ...a.developerIds])}::uuid[])`,
+    sql`select id, name from person
+        where id = any(${pgUuidArray([a.poId, a.smId, ...a.developerIds].filter((x): x is string => !!x))}::uuid[])`,
   );
   const name = (id: string) => people.rows.find((p) => p.id === id)?.name ?? "";
   const goal = await tx.execute<{ id: string; text: string } & Record<string, unknown>>(
@@ -249,14 +295,18 @@ async function overview(tx: Tx, a: ScrumAccess): Promise<ScrumOverview> {
     sql`select id, number, state::text as state from sprint
         where agile_scope_id = ${a.scopeId} and state in ('planning', 'active', 'review', 'retro') and archived_at is null`,
   );
-  const alert = await tx.execute<{ title: string } & Record<string, unknown>>(
-    sql`select title from alert where rule_code = ${TEAM_SIZE} and entity_id = ${a.projectId} and resolved_at is null`,
+  const alert = await tx.execute<{ code: string; title: string } & Record<string, unknown>>(
+    sql`select rule_code as code, title from alert
+        where ((rule_code = ${TEAM_SIZE} and entity_id = ${a.packageId ? a.scopeId : a.projectId})
+               or (rule_code = 'HIB-04' and entity_id in (select id from sprint where agile_scope_id = ${a.scopeId})))
+          and resolved_at is null`,
   );
   return {
     projectId: a.projectId,
     scopeId: a.scopeId,
-    productOwner: { personId: a.poId, name: name(a.poId) },
-    scrumMaster: { personId: a.smId, name: name(a.smId) },
+    packageId: a.packageId,
+    productOwner: a.poId ? { personId: a.poId, name: name(a.poId) } : null,
+    scrumMaster: a.smId ? { personId: a.smId, name: name(a.smId) } : null,
     developers: a.developerIds.map((d) => ({ personId: d, name: name(d) })).sort((x, y) => x.name.localeCompare(y.name)),
     sprintLengthDays: a.sprintLengthDays,
     practices: a.practices,
@@ -264,16 +314,19 @@ async function overview(tx: Tx, a: ScrumAccess): Promise<ScrumOverview> {
     activeGoal: goal.rows[0] ?? null,
     dodVersion: dod.rows[0]?.v ?? null,
     openSprint: open.rows[0] ?? null,
-    warnings: alert.rows.map((x) => ({ code: TEAM_SIZE, message: x.title })),
+    warnings: alert.rows.map((x) => ({ code: x.code as RuleCode, message: x.title })),
   };
 }
 
-export function getOverview(db: Db, auth: AuthCtx, projectId: string) {
+export function getOverview(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => overview(tx, await scrumAccess(tx, auth, projectId)));
 }
 
 /** Troca de PO ou SM: só o PMO, ação do método auditada com motivo (decisão do Igor, 07/12/2026). */
-export async function changeScrumRoles(db: Db, auth: AuthCtx, projectId: string, input: ScrumRolesInput) {
+export async function changeScrumRoles(db: Db, auth: AuthCtx, projectId: ScopeRef, input: ScrumRolesInput) {
+  if (typeof projectId !== "string") {
+    throw new RuleError(422, "VALIDATION", "No pacote ágil o time é trocado em \"Time do pacote\".", ["Usar o time do pacote"]);
+  }
   assertCan(auth, "changeScrumRoles");
   const reason = input.reason.trim();
   if (reason.length < CORRECTION_REASON_MIN) {
@@ -282,8 +335,8 @@ export async function changeScrumRoles(db: Db, auth: AuthCtx, projectId: string,
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertActiveProject(a);
-    const po = input.productOwnerPersonId ?? a.poId;
-    const sm = input.scrumMasterPersonId ?? a.smId;
+    const po = (input.productOwnerPersonId ?? a.poId)!;
+    const sm = (input.scrumMasterPersonId ?? a.smId)!;
     if (po === a.poId && sm === a.smId) {
       throw new RuleError(422, "VALIDATION", "Nada a trocar: as pessoas informadas já ocupam os papéis.", ["Pessoa diferente da atual"]);
     }
@@ -310,7 +363,7 @@ export async function changeScrumRoles(db: Db, auth: AuthCtx, projectId: string,
 }
 
 /** Práticas opcionais (§3.6): PO, SM ou PMO. */
-export async function updatePractices(db: Db, auth: AuthCtx, projectId: string, input: ScrumPracticesInput) {
+export async function updatePractices(db: Db, auth: AuthCtx, projectId: ScopeRef, input: ScrumPracticesInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     if (auth.role !== "pmo") assertRole(auth, a, ["po", "sm"], "muda as práticas do projeto");
@@ -330,7 +383,7 @@ export async function updatePractices(db: Db, auth: AuthCtx, projectId: string, 
 
 // ---------------------------------------------------------------- Product Goal (SCR-09, SCR-21)
 
-export function listProductGoals(db: Db, auth: AuthCtx, projectId: string) {
+export function listProductGoals(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const r = await tx.execute(
@@ -341,7 +394,7 @@ export function listProductGoals(db: Db, auth: AuthCtx, projectId: string) {
   });
 }
 
-export function createProductGoal(db: Db, auth: AuthCtx, projectId: string, text: string) {
+export function createProductGoal(db: Db, auth: AuthCtx, projectId: ScopeRef, text: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "define o Product Goal", "SCR-09");
@@ -360,7 +413,7 @@ export function createProductGoal(db: Db, auth: AuthCtx, projectId: string, text
   });
 }
 
-export function closeProductGoal(db: Db, auth: AuthCtx, projectId: string, goalId: string, outcome: "achieved" | "abandoned") {
+export function closeProductGoal(db: Db, auth: AuthCtx, projectId: ScopeRef, goalId: string, outcome: "achieved" | "abandoned") {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "encerra o Product Goal", "SCR-09");
@@ -395,7 +448,7 @@ export async function currentDod(tx: Tx, scopeId: string): Promise<DodVersion | 
   return r.rows[0] ?? null;
 }
 
-export function getDod(db: Db, auth: AuthCtx, projectId: string) {
+export function getDod(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const r = await tx.execute<DodVersion & Record<string, unknown>>(
@@ -410,7 +463,7 @@ export function getDod(db: Db, auth: AuthCtx, projectId: string) {
  * Nova versão da DoD (decisão do Igor: PO, SM ou PMO). Os critérios ganham ids
  * estáveis por texto, para que um critério mantido continue marcado no item.
  */
-export function publishDod(db: Db, auth: AuthCtx, projectId: string, input: DodInput) {
+export function publishDod(db: Db, auth: AuthCtx, projectId: ScopeRef, input: DodInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     if (auth.role !== "pmo") assertRole(auth, a, ["po", "sm"], "publica a Definition of Done");
@@ -454,7 +507,7 @@ export interface ImpedimentDto {
   createdAt: string;
 }
 
-export async function selectImpediments(tx: Tx, projectId: string, where = sql``): Promise<ImpedimentDto[]> {
+export async function selectImpediments(tx: Tx, scopeId: string, where = sql``): Promise<ImpedimentDto[]> {
   const r = await tx.execute<ImpedimentDto & Record<string, unknown>>(
     sql`select i.id, i.code, i.kind::text as kind, i.title, i.description, i.priority::text as priority,
           i.status::text as status, i.owner_person_id as "ownerPersonId", pe.name as "ownerName",
@@ -463,7 +516,7 @@ export async function selectImpediments(tx: Tx, projectId: string, where = sql``
         from issue i
         left join person pe on pe.id = i.owner_person_id
         left join backlog_item b on b.id = i.backlog_item_id
-        where i.project_id = ${projectId} and i.kind = 'impediment' and i.archived_at is null ${where}
+        where i.agile_scope_id = ${scopeId} and i.kind = 'impediment' and i.archived_at is null ${where}
         order by i.code`,
   );
   return r.rows;
@@ -472,10 +525,10 @@ export async function selectImpediments(tx: Tx, projectId: string, where = sql``
 /** Impedimento resolvido deixa de aparecer no painel da sprint (SCR-18). */
 export const OPEN_IMPEDIMENT = sql`and i.status::text not in ('resolved', 'closed', 'transferred')`;
 
-export function listImpediments(db: Db, auth: AuthCtx, projectId: string) {
+export function listImpediments(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await scrumAccess(tx, auth, projectId);
-    return selectImpediments(tx, projectId);
+    const a = await scrumAccess(tx, auth, projectId);
+    return selectImpediments(tx, a.scopeId);
   });
 }
 
@@ -500,7 +553,7 @@ async function assertImpedimentLinks(tx: Tx, a: ScrumAccess, input: { sprintId?:
 }
 
 /** Qualquer pessoa do Scrum Team registra; o SM trata (§3.1) e só ele resolve ou fecha (decisão do Igor). */
-export function createImpediment(db: Db, auth: AuthCtx, projectId: string, input: IssueInput) {
+export function createImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, input: IssueInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "registra impedimentos");
@@ -508,7 +561,7 @@ export function createImpediment(db: Db, auth: AuthCtx, projectId: string, input
     if (input.ownerPersonId) await assertActivePerson(tx, input.ownerPersonId, "Responsável");
     assertCritical({ priority: input.priority, ownerPersonId: input.ownerPersonId ?? null, dueDate: input.dueDate ?? null });
     const n = await tx.execute<{ n: number } & Record<string, unknown>>(
-      sql`select count(*)::int + 1 as n from issue where project_id = ${projectId}`,
+      sql`select count(*)::int + 1 as n from issue where project_id = ${a.projectId}`,
     );
     const code = `ISS-${String(n.rows[0]!.n).padStart(3, "0")}`;
     // SCR-18: sem sprint informada, o impedimento é da sprint aberta (se houver).
@@ -517,20 +570,22 @@ export function createImpediment(db: Db, auth: AuthCtx, projectId: string, input
     );
     const sprintId = input.sprintId ?? open.rows[0]?.id ?? null;
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into issue (project_id, code, kind, title, description, priority, owner_person_id, due_date, sprint_id, backlog_item_id)
-          values (${projectId}, ${code}, 'impediment', ${input.title}, ${input.description ?? null}, ${input.priority},
-                  ${input.ownerPersonId ?? a.smId}, ${input.dueDate ?? null}, ${sprintId}, ${input.backlogItemId ?? null})
+      sql`insert into issue (project_id, code, kind, title, description, priority, owner_person_id, due_date, sprint_id,
+                             backlog_item_id, agile_scope_id)
+          values (${a.projectId}, ${code}, 'impediment', ${input.title}, ${input.description ?? null}, ${input.priority},
+                  ${input.ownerPersonId ?? a.smId}, ${input.dueDate ?? null}, ${sprintId}, ${input.backlogItemId ?? null},
+                  ${a.scopeId})
           returning id`,
     );
-    return (await selectImpediments(tx, projectId, sql`and i.id = ${r.rows[0]!.id}`))[0]!;
+    return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${r.rows[0]!.id}`))[0]!;
   });
 }
 
-export function updateImpediment(db: Db, auth: AuthCtx, projectId: string, id: string, input: IssueUpdate) {
+export function updateImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: IssueUpdate) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "atualiza impedimentos");
-    const cur = (await selectImpediments(tx, projectId, sql`and i.id = ${id}`))[0];
+    const cur = (await selectImpediments(tx, a.scopeId, sql`and i.id = ${id}`))[0];
     if (!cur) throw notFound("Impedimento");
     await assertImpedimentLinks(tx, a, input);
     const next = {
@@ -558,6 +613,6 @@ export function updateImpediment(db: Db, auth: AuthCtx, projectId: string, id: s
             status = ${next.status}, owner_person_id = ${next.ownerPersonId}, due_date = ${next.dueDate},
             resolution = ${next.resolution} where id = ${id}`,
     );
-    return (await selectImpediments(tx, projectId, sql`and i.id = ${id}`))[0]!;
+    return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${id}`))[0]!;
   });
 }

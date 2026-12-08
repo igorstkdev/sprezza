@@ -15,7 +15,8 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { rankAfter, rankBetween } from "../lib/rank.js";
-import { TEAM, assertRole, currentDod, scrumAccess, type ScrumAccess } from "./scrum-service.js";
+import { syncAgileBlock } from "./hybrid-service.js";
+import { TEAM, assertRole, currentDod, scrumAccess, type ScopeRef, type ScrumAccess } from "./scrum-service.js";
 
 export interface BacklogItemDto {
   id: string;
@@ -90,12 +91,12 @@ async function assertSameScope(tx: Tx, a: ScrumAccess, id: string | null | undef
   return r.rows[0].status;
 }
 
-export function listBacklog(db: Db, auth: AuthCtx, projectId: string) {
+export function listBacklog(db: Db, auth: AuthCtx, projectId: ScopeRef) {
   return withTx(db, dbCtx(auth), async (tx) => selectItems(tx, (await scrumAccess(tx, auth, projectId)).scopeId));
 }
 
 /** Item com o histórico de cada sprint em que esteve (SCR-15). */
-export function getItem(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function getItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     const it = await oneItem(tx, a, id);
@@ -109,7 +110,7 @@ export function getItem(db: Db, auth: AuthCtx, projectId: string, id: string) {
   });
 }
 
-export function createItem(db: Db, auth: AuthCtx, projectId: string, input: BacklogItemInput) {
+export function createItem(db: Db, auth: AuthCtx, projectId: ScopeRef, input: BacklogItemInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "cria itens do backlog");
@@ -131,11 +132,12 @@ export function createItem(db: Db, auth: AuthCtx, projectId: string, input: Back
                   ${input.estimate == null ? null : String(input.estimate)}, ${input.defectOfItemId ?? null})
           returning id`,
     );
+    await syncAgileBlock(tx, a);
     return oneItem(tx, a, r.rows[0]!.id);
   });
 }
 
-export function updateItem(db: Db, auth: AuthCtx, projectId: string, id: string, input: BacklogItemUpdate) {
+export function updateItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, input: BacklogItemUpdate) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "edita itens do backlog");
@@ -155,12 +157,13 @@ export function updateItem(db: Db, auth: AuthCtx, projectId: string, id: string,
     if (input.estimate !== undefined) set.push(sql`estimate = ${input.estimate == null ? null : String(input.estimate)}`);
     if (input.parentId !== undefined) set.push(sql`parent_id = ${input.parentId ?? null}`);
     if (set.length) await tx.execute(sql`update backlog_item set ${sql.join(set, sql`, `)} where id = ${id}`);
+    await syncAgileBlock(tx, a);
     return oneItem(tx, a, id);
   });
 }
 
 /** Novo → Refinado: só o PO (decisão do Igor). */
-export function refineItem(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function refineItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "marca o item como Refinado");
@@ -176,7 +179,7 @@ export function refineItem(db: Db, auth: AuthCtx, projectId: string, id: string)
 }
 
 /** Novo ou Refinado → Descartado: só o PO (§3.4, decisão do Igor). */
-export function discardItem(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function discardItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "descarta itens");
@@ -188,12 +191,13 @@ export function discardItem(db: Db, auth: AuthCtx, projectId: string, id: string
       ]);
     }
     await tx.execute(sql`update backlog_item set status = 'discarded' where id = ${id}`);
+    await syncAgileBlock(tx, a);
     return oneItem(tx, a, id);
   });
 }
 
 /** SCR-09: só o PO reordena. `afterItemId` null = topo do backlog. */
-export function moveItem(db: Db, auth: AuthCtx, projectId: string, id: string, afterItemId: string | null) {
+export function moveItem(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, afterItemId: string | null) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, ["po"], "ordena o Product Backlog", "SCR-09");
@@ -221,7 +225,7 @@ function assertInActiveSprint(it: BacklogItemDto) {
 }
 
 /** Critérios da DoD vigente marcados no item. */
-export function setDodChecks(db: Db, auth: AuthCtx, projectId: string, id: string, checked: string[]) {
+export function setDodChecks(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, checked: string[]) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "marca a Definition of Done");
@@ -237,7 +241,7 @@ export function setDodChecks(db: Db, auth: AuthCtx, projectId: string, id: strin
 }
 
 /** §3.4: na sprint, A fazer ↔ Em andamento. Feito tem rota própria e é final (SCR-19). */
-export function setWorkStatus(db: Db, auth: AuthCtx, projectId: string, id: string, status: "todo" | "in_progress") {
+export function setWorkStatus(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string, status: "todo" | "in_progress") {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "move itens da sprint");
@@ -249,7 +253,7 @@ export function setWorkStatus(db: Db, auth: AuthCtx, projectId: string, id: stri
 }
 
 /** SCR-10: Feito só com todos os critérios da DoD vigente marcados. */
-export function markDone(db: Db, auth: AuthCtx, projectId: string, id: string) {
+export function markDone(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
     assertRole(auth, a, TEAM, "marca itens como Feitos");
@@ -264,6 +268,7 @@ export function markDone(db: Db, auth: AuthCtx, projectId: string, id: string) {
     await tx.execute(
       sql`update backlog_item set status = 'done', done_at = now(), done_dod_version = ${dod.version} where id = ${id}`,
     );
+    await syncAgileBlock(tx, a);
     return oneItem(tx, a, id);
   });
 }

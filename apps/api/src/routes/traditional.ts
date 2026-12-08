@@ -10,11 +10,14 @@ import {
   taskMoveSchema,
   traditionalTaskInputSchema,
   traditionalTaskUpdateSchema,
+  executionModeInputSchema,
+  packageTeamInputSchema,
   wbsMoveSchema,
   wbsNodeInputSchema,
   wbsNodeUpdateSchema,
 } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
+import * as hybrid from "../services/hybrid-service.js";
 import * as trad from "../services/traditional-service.js";
 import * as sched from "../services/schedule-service.js";
 import { promoteToTraditional } from "../services/promotion-service.js";
@@ -46,6 +49,14 @@ export const traditionalRoutes =
     });
     app.patch<NodeP>("/:id/wbs/:nodeId", (req) =>
       sched.updateWbsNode(db, authOf(req), req.params.id, req.params.nodeId, wbsNodeUpdateSchema.parse(req.body)),
+    );
+    // Fatia 7 (Híbrido): modo de execução do pacote (HIB-01) e pacotes ágeis.
+    app.post<NodeP>("/:id/wbs/:nodeId/execution-mode", (req) =>
+      hybrid.setExecutionMode(db, authOf(req), req.params.id, req.params.nodeId, executionModeInputSchema.parse(req.body)),
+    );
+    app.get<Id>("/:id/packages", (req) => hybrid.listPackages(db, authOf(req), req.params.id));
+    app.post<NodeP>("/:id/packages/:nodeId/team", (req) =>
+      hybrid.setPackageTeam(db, authOf(req), req.params.id, req.params.nodeId, packageTeamInputSchema.parse(req.body ?? {})),
     );
     app.post<NodeP>("/:id/wbs/:nodeId/move", (req) =>
       sched.moveWbsNode(db, authOf(req), req.params.id, req.params.nodeId, wbsMoveSchema.parse(req.body).afterNodeId),
