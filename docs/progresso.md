@@ -5,7 +5,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 ## Estado atual
 
 - Fatia em andamento: **7 — Híbrido**, ainda não iniciada
-- Última sessão: 07/12/2026 — fatia 6 (Scrum) concluída; 6 perguntas abertas para o Igor (seção abaixo)
+- Última sessão: 07/12/2026 — fatia 6 (Scrum) concluída, com as 6 perguntas da revisão respondidas
 
 ## Fatias
 
@@ -240,7 +240,8 @@ Escolhas de implementação da fatia 6 (sem regra nova, para revisão):
 - Item no meio da sprint (SCR-08) precisa estar Refinado, como na Planning.
 - Datas sugeridas: início = hoje ou o dia seguinte ao término da última sprint (o que for depois); término = início + duração − 1. Início no passado é aceito.
 - Impedimento: código ISS-nnn (mesma sequência das issues), dono padrão = SM, crítico exige dono e prazo (TRD-13, como a issue), não é "transferido".
-- Membros do Scrum só o PMO aloca (o projeto Scrum não tem Gerente/Responsável). O Gestor que cria um Scrum não vira membro e deixa de ver o projeto (pergunta abaixo).
+- Na tela, "Registrar defeito" aparece só em item Feito (o caso comum); a API aceita qualquer item.
+- Membros do Scrum só o PMO aloca (o projeto Scrum não tem Gerente/Responsável); o Gestor que cria não vira membro (confirmado pelo Igor).
 
 ## Decisões tomadas durante a construção
 
@@ -326,6 +327,12 @@ Escolhas de implementação da fatia 6 (sem regra nova, para revisão):
 | 07/12/2026 | Horas no Scrum só em item da sprint em andamento (A fazer, Em andamento ou Feito); NUC-07 igual |
 | 07/12/2026 | Product Goal não é exigido para a Planning |
 | 07/12/2026 | Encerrar ou cancelar o projeto Scrum inteiro fica para a fatia 9 |
+| 07/12/2026 | Gestor que cria um Scrum não ganha papel: só vê o projeto se for PO, SM ou Developer; no Scrum só o PMO aloca (confirma o implementado) |
+| 07/12/2026 | Datas da sprint no passado continuam aceitas na Planning (confirma o implementado) |
+| 07/12/2026 | O PO cancela a sprint em planejamento ou em andamento, com motivo (confirma o implementado) |
+| 07/12/2026 | Impedimento: qualquer pessoa do Scrum Team registra e atualiza; só o SM muda para resolvido ou fechado (teste SCR-18) |
+| 07/12/2026 | Review e Retro aceitam data a partir do início da sprint, até hoje (confirma o implementado) |
+| 07/12/2026 | Defeito (SCR-19) pode se vincular a qualquer item do backlog, não só a item Feito (teste SCR-19) |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -361,13 +368,7 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-Fatia 6 (Scrum), levantadas na construção e na revisão:
-1. O Gestor que cria um projeto Scrum não ocupa papel nenhum e deixa de ver o projeto; só o PMO aloca pessoas no Scrum. O Gestor que cria deve entrar como membro (qual papel?) ou ficar como está?
-2. Datas da sprint no passado: hoje a Planning aceita início e término já passados (e sprint de 1 dia), o que permite abrir a Review logo depois de iniciar. Bloquear início antes de hoje, ou exigir duração mínima?
-3. Cancelar sprint ainda em planejamento: o código permite (o PO, com motivo), senão uma Planning abandonada travaria a próxima. A §3.4 só fala de "Em andamento". Confirmar.
-4. Impedimento: qualquer pessoa do Scrum Team resolve ou fecha; a §3.1 diz que o SM "trata". Restringir ao SM?
-5. Datas de Review e Retro: aceitas a partir do início da sprint, até hoje. Exigir Review na data de término ou depois?
-6. Defeito (SCR-19) só se vincula a item Feito. Confirmar.
+Nenhuma. As 6 perguntas da fatia 6 foram respondidas em 07/12/2026 (tabela de decisões acima).
 
 As 4 perguntas da fatia 5b foram respondidas em 07/12/2026 (tabela de decisões acima).
 

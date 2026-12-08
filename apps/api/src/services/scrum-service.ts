@@ -499,7 +499,7 @@ async function assertImpedimentLinks(tx: Tx, a: ScrumAccess, input: { sprintId?:
   }
 }
 
-/** Qualquer pessoa do Scrum Team registra; o SM trata (§3.1). */
+/** Qualquer pessoa do Scrum Team registra; o SM trata (§3.1) e só ele resolve ou fecha (decisão do Igor). */
 export function createImpediment(db: Db, auth: AuthCtx, projectId: string, input: IssueInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
@@ -542,6 +542,10 @@ export function updateImpediment(db: Db, auth: AuthCtx, projectId: string, id: s
       dueDate: input.dueDate !== undefined ? input.dueDate ?? null : cur.dueDate,
       resolution: input.resolution !== undefined ? input.resolution ?? null : cur.resolution,
     };
+    // Decisão do Igor (07/12/2026): o time registra; só o SM resolve ou fecha.
+    if (next.status !== cur.status && (next.status === "resolved" || next.status === "closed")) {
+      assertRole(auth, a, ["sm"], "resolve ou fecha impedimentos");
+    }
     if (next.status === "transferred") {
       throw new RuleError(422, "VALIDATION", "Impedimento não é transferido: é resolvido pelo Scrum Team.", [
         "Situação aberta, em andamento, resolvida ou fechada",

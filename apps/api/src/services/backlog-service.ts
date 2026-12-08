@@ -115,10 +115,8 @@ export function createItem(db: Db, auth: AuthCtx, projectId: string, input: Back
     assertRole(auth, a, TEAM, "cria itens do backlog");
     assertEstimate(a, input.estimate);
     await assertSameScope(tx, a, input.parentId, "Item pai");
-    const defectOf = await assertSameScope(tx, a, input.defectOfItemId, "Item de origem do defeito");
-    if (input.defectOfItemId && defectOf !== "done") {
-      throw new RuleError(422, "VALIDATION", "Defeito se vincula a um item Feito.", ["Item de origem Feito"]);
-    }
+    // Decisão do Igor (07/12/2026): o defeito se liga a qualquer item do backlog.
+    await assertSameScope(tx, a, input.defectOfItemId, "Item de origem do defeito");
     // Código e rank sob lock do escopo (dois itens criados juntos não colidem).
     await tx.execute(sql`select 1 from agile_scope where id = ${a.scopeId} for update`);
     const m = await tx.execute<{ n: number; rank: string | null } & Record<string, unknown>>(

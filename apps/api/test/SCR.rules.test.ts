@@ -313,6 +313,9 @@ describe("SCR — sprint e eventos (§3.3, §3.4)", () => {
     const bug = await req(sc.dev, "POST", `${sc.base}/backlog`, { title: "Erro no envio", kind: "bug", defectOfItemId: a }, 201);
     expect(bug.defectOfItemId).toBe(a);
     expect(bug.status).toBe("new");
+    // Decisão do Igor: o defeito pode se ligar a qualquer item, não só a Feito.
+    const novo = await req(sc.dev, "POST", `${sc.base}/backlog`, { title: "Ainda aberto" }, 201);
+    await req(sc.dev, "POST", `${sc.base}/backlog`, { title: "Falha no rascunho", kind: "bug", defectOfItemId: novo.id }, 201);
   });
 
   test("SCR-13 abrir Review antes da data de término é recusado; só o SM abre", async () => {
@@ -491,6 +494,11 @@ describe("SCR — sprint e eventos (§3.3, §3.4)", () => {
     // Sem sprint informada, entra na sprint aberta.
     const resolved = await req(sc.dev, "POST", `${sc.base}/impediments`, { title: "Acesso ao repositório" }, 201);
     expect(resolved.sprintId).toBe(sp.id);
+    // Decisão do Igor: só o SM resolve ou fecha.
+    for (const ck of [sc.dev, sc.po, sc.pmo]) {
+      expect((await s.call(ck, "PATCH", `${sc.base}/impediments/${resolved.id}`, { status: "resolved" })).statusCode).toBe(403);
+    }
+    await req(sc.dev, "PATCH", `${sc.base}/impediments/${resolved.id}`, { status: "in_progress" });
     await req(sc.sm, "PATCH", `${sc.base}/impediments/${resolved.id}`, { status: "resolved", resolution: "Acesso liberado" });
     const det = await req(sc.dev, "GET", `${sc.base}/sprints/${sp.id}`);
     expect(det.impediments.filter((i: { status: string }) => i.status !== "resolved").map((i: { id: string }) => i.id)).toEqual([imp.id]);
