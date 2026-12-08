@@ -178,3 +178,79 @@ export const RACI_LETTERS = ["r", "a", "c", "i"] as const;
 export type RaciLetter = (typeof RACI_LETTERS)[number];
 export const EXPENSE_CATEGORIES = ["capex", "opex"] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+// ---------- Scrum (fatia 6) ----------
+export const PRODUCT_GOAL_STATUSES = ["active", "achieved", "abandoned"] as const;
+export type ProductGoalStatus = (typeof PRODUCT_GOAL_STATUSES)[number];
+export const PRODUCT_GOAL_STATUS_LABELS: Record<ProductGoalStatus, string> = {
+  active: "Ativo",
+  achieved: "Alcançado",
+  abandoned: "Abandonado",
+};
+export const BACKLOG_ITEM_KINDS = ["epic", "feature", "story", "bug", "spike", "tech_debt"] as const;
+export type BacklogItemKind = (typeof BACKLOG_ITEM_KINDS)[number];
+export const BACKLOG_ITEM_KIND_LABELS: Record<BacklogItemKind, string> = {
+  epic: "Épico",
+  feature: "Feature",
+  story: "História",
+  bug: "Bug",
+  spike: "Spike",
+  tech_debt: "Débito técnico",
+};
+export const BACKLOG_ITEM_STATUSES = ["new", "refined", "todo", "in_progress", "done", "discarded"] as const;
+export type BacklogItemStatus = (typeof BACKLOG_ITEM_STATUSES)[number];
+export const BACKLOG_ITEM_STATUS_LABELS: Record<BacklogItemStatus, string> = {
+  new: "Novo",
+  refined: "Refinado",
+  todo: "A fazer",
+  in_progress: "Em andamento",
+  done: "Feito",
+  discarded: "Descartado",
+};
+export const SPRINT_STATES = ["planning", "active", "review", "retro", "closed", "cancelled"] as const;
+export type SprintState = (typeof SPRINT_STATES)[number];
+export const SPRINT_STATE_LABELS: Record<SprintState, string> = {
+  planning: "Em planejamento",
+  active: "Em andamento",
+  review: "Em Review",
+  retro: "Em Retro",
+  closed: "Encerrada",
+  cancelled: "Cancelada",
+};
+/** Sprints que ainda não terminaram: no máximo uma por escopo (SCR-04, SCR-16). */
+export const SPRINT_OPEN_STATES: readonly SprintState[] = ["planning", "active", "review", "retro"];
+export const SPRINT_EVENT_KINDS = ["planning", "daily", "review", "retro"] as const;
+export type SprintEventKind = (typeof SPRINT_EVENT_KINDS)[number];
+export const SPRINT_EVENT_KIND_LABELS: Record<SprintEventKind, string> = {
+  planning: "Planning",
+  daily: "Daily",
+  review: "Review",
+  retro: "Retro",
+};
+/**
+ * SCR-20 (§3.3): timeboxes de uma sprint de 1 mês, em minutos. Decisão do Igor
+ * (07/12/2026): para sprint mais curta, limite = teto × dias corridos / 30;
+ * a Daily é sempre 15 min.
+ */
+export const SPRINT_EVENT_TIMEBOX_MONTH_MINUTES: Record<SprintEventKind, number> = {
+  planning: 480,
+  daily: 15,
+  review: 240,
+  retro: 180,
+};
+export const SPRINT_ITEM_OUTCOMES = ["done", "returned"] as const;
+export type SprintItemOutcome = (typeof SPRINT_ITEM_OUTCOMES)[number];
+export const RETRO_ACTION_STATUSES = ["open", "done"] as const;
+export type RetroActionStatus = (typeof RETRO_ACTION_STATUSES)[number];
+/** Prática opcional (§3.6): estimativa por projeto. */
+export const ESTIMATION_MODES = ["none", "points", "hours"] as const;
+export type EstimationMode = (typeof ESTIMATION_MODES)[number];
+export const DEFAULT_POINTS_SEQUENCE = [1, 2, 3, 5, 8, 13, 21] as const;
+/** §3.1: o Scrum Team costuma ter até 10 pessoas; acima disso, alerta. */
+export const SCRUM_TEAM_SOFT_LIMIT = 10;
+/**
+ * Duração padrão da sprint no projeto, em dias corridos (decisão do Igor,
+ * 07/12/2026). SCR-05 é checada pelo calendário: término antes de início + 1 mês.
+ */
+export const SPRINT_LENGTH_MIN_DAYS = 1;
+export const SPRINT_LENGTH_MAX_DAYS = 30;

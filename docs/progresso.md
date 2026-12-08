@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **6 — Scrum**, ainda não iniciada
-- Última sessão: 07/12/2026 — fatia 5b (aceite, G3, issues, lições, termo, G4) concluída, com as 4 perguntas da revisão respondidas
+- Fatia em andamento: **7 — Híbrido**, ainda não iniciada
+- Última sessão: 07/12/2026 — fatia 6 (Scrum) concluída; 6 perguntas abertas para o Igor (seção abaixo)
 
 ## Fatias
 
@@ -17,7 +17,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 4 | Tradicional I (TAP, EAP, CPM) | Concluída | TRD-01, 07, 08 · SIM-05 · USR-06 (Gerente/Patrocinador) | 124 testes (+ 3 `test.todo`), gabaritos G1/G1.1/G1.2/G2 exatos + e2e `slice4.spec.ts` (10 fluxos no total). Ver pendências da fatia 4 |
 | 5a | Tradicional II (baseline, CR, avanço, EVM) | Concluída | TRD-02, 03, 04, 05, 06, 09, 11, 12, 16, 17, 18 · COR-04 | 158 testes (+ 2 `test.todo`), G3 exato + e2e `slice5.spec.ts` (16 fluxos no total). Ver pendências da fatia 5a |
 | 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 176 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
-| 6 | Scrum | Não iniciada | — | |
+| 6 | Scrum | Concluída | SCR-01 a 21 · USR-06 (PO/SM) | 207 testes (+ 1 `test.todo`) + e2e `slice6.spec.ts` (27 fluxos no total). Ver pendências e perguntas da fatia 6 |
 | 7 | Híbrido | Não iniciada | — | |
 | 8 | Ferramentas de gestão | Não iniciada | — | |
 | 9 | Saúde, alertas, painel do PMO | Não iniciada | — | |
@@ -209,6 +209,39 @@ Escolhas de implementação da fatia 5b (sem regra nova, para revisão):
 - Lição: código LIC-nnn; a fase padrão é a fase atual; excluir é arquivar, e lição arquivada não conta para o G4. Issue: código ISS-nnn, com vínculo opcional a risco ou tarefa do projeto.
 - Os snapshots de EVM continuam no Encerramento e param quando o projeto é encerrado.
 
+## Fatia 6 — o que foi feito
+
+- **Banco:** `0014` (Drizzle) cria `agile_scope`, `definition_of_done`, `product_goal`, `backlog_item`, `sprint`, `sprint_item`, `sprint_event`, `retro_action` e os enums do Scrum; FKs pendentes de `time_entry.backlog_item_id`, `issue.backlog_item_id` e `issue.sprint_id`. Índices únicos parciais: um Product Goal ativo por escopo (SCR-21), uma sprint aberta (planejamento a Retro) por escopo (SCR-04/16), um evento de cada tipo por sprint (menos a Daily). Checks: PO ≠ SM, sprint de até 1 mês (SCR-05), item na sprint ⇔ estado A fazer/Em andamento/Feito, `done_at` ⇔ Feito, item no meio da sprint exige o PO (SCR-08). A `0015` aplica `apply_business_table` e cria as defesas no banco: DoD publicada imutável, `sprint_locked_fields` (goal e datas só no planejamento; estado final não muda) e `backlog_item_done_final` (SCR-19).
+- **Serviços:**
+  - `scrum-service`: acesso por papel (`scrumAccess`, `assertRole`), criação (SCR-01), troca de PO/SM pelo PMO, práticas, Product Goal (SCR-09/21), DoD versionada (SCR-02), impedimentos (`issue` com `kind = impediment`, SCR-18) e alerta de time acima de 10 pessoas (`SCR-TEAM`).
+  - `backlog-service`: itens ITM-nnn, refinar/descartar (PO), ordenar (SCR-09), DoD marcada por item, A fazer ↔ Em andamento, Feito (SCR-10, SCR-19), defeito vinculado.
+  - `sprint-service`: máquina de estados (Planning → Em andamento → Review → Retro → Encerrada, ou Cancelada), eventos com timebox (SCR-20), SCR-03/04/05/06/07/08/11/12/13/14/15/16/17, ações da Retro e burndown calculado.
+  - Horas aceitam item da sprint em andamento como alvo; Membros recusa segundo PO/SM (SCR-01) e PO/SM como Developer; USR-06 cobre PO e SM.
+- **Rotas** em `routes/scrum.ts` (`/api/projects/:id/scrum/...`).
+- **Testes:** `SCR.rules.test.ts` (30, inclusive o fluxo completo de 2 sprints) e USR-06 de PO/SM. Total: 207 + 1 `test.todo` (COR-05).
+- **Web:** `ScrumProject.tsx` com abas Sprint (stepper dos eventos, Planning, quadro com checklist da DoD, Daily, impedimentos abertos, burndown em Recharts, Review, Retro, resumo), Product Backlog (ordem só para o PO, marca "Voltou de sprint", registrar defeito), Product Goal e DoD (versões e práticas), Impedimentos, Membros e Horas; "Trocar PO ou SM" para o PMO; criação de projeto com o tipo Scrum. Hooks em `lib/scrum.ts`, componentes em `components/scrum/`. O rótulo do papel `developer` passou a "Developer" em todos os tipos. Capturas nos dois temas em `docs/design/capturas-fatia6/`.
+- **e2e** `e2e/slice6.spec.ts` (7 testes): SCR-01, 02, 03, 07, 09, 10, 11, 12, 14, 15, 17, 19 e 20 vistos na tela, e o ciclo completo da sprint.
+
+- **Revisão do spec-reviewer (07/12/2026):** SCR-01 a 21 OK, sem achado alto, nenhum atalho na sequência da sprint nem bloqueio contornável por outra rota (correção, membros, issues, horas). Corrigido:
+  - SCR-18: impedimento sem sprint entra na sprint aberta; o painel e a Review listam todo impedimento aberto do projeto, inclusive de sprint anterior;
+  - SCR-10: id de critério da DoD nunca é reaproveitado entre versões (um critério novo herdaria a marcação de um removido);
+  - o Leitor recebe 403 antes da checagem de projeto ativo; item Feito ou descartado não muda de posição;
+  - alertas SCR-17 (ação ligada depois) e SCR-20 (registro corrigido dentro do limite) passam a ser resolvidos;
+  - cancelar uma sprint ainda em planejamento não soma "retorno" nos itens.
+  Ficaram como estão (baixos): registrar a Retro de novo acrescenta ações (não há editar/remover ação); horas antigas de item continuam editáveis depois da sprint; mudar a sequência de pontos não revalida estimativas antigas.
+
+Escolhas de implementação da fatia 6 (sem regra nova, para revisão):
+- SCR-04 × SCR-16: abrir Planning com outra sprint em planejamento ou em andamento recusa com SCR-04; em Review ou Retro, com SCR-16.
+- A Planning é registrada como evento (data e duração) ao iniciar a sprint; sem isso não há timebox para a SCR-20.
+- SCR-12: a Review registrada tem feedback e ajustes; "itens apresentados" só é exigido se a sprint tem item Feito. Depois de abrir a Review nada mais vira Feito.
+- SCR-17: a ação da Retro "entra no Sprint Backlog" quando é ligada a um item que está na sprint seguinte. O alerta aparece na Planning e é gravado ao iniciar.
+- SCR-20: o alerta é por evento registrado (`alert` com `entity_type = sprint_event`); a Daily sempre 15 min; limite = teto × min(dias, 30) / 30, arredondado para baixo.
+- Cancelar vale para sprint em planejamento ou em andamento; o item que volta (SCR-15 ou cancelamento) fica Refinado, guarda as marcações da DoD e soma 1 em `returned_count`.
+- Item no meio da sprint (SCR-08) precisa estar Refinado, como na Planning.
+- Datas sugeridas: início = hoje ou o dia seguinte ao término da última sprint (o que for depois); término = início + duração − 1. Início no passado é aceito.
+- Impedimento: código ISS-nnn (mesma sequência das issues), dono padrão = SM, crítico exige dono e prazo (TRD-13, como a issue), não é "transferido".
+- Membros do Scrum só o PMO aloca (o projeto Scrum não tem Gerente/Responsável). O Gestor que cria um Scrum não vira membro e deixa de ver o projeto (pergunta abaixo).
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -281,6 +314,18 @@ Escolhas de implementação da fatia 5b (sem regra nova, para revisão):
 | 07/12/2026 | Projeto encerrado (G4) é somente leitura: riscos, revisão de riscos, issues, lições e RACI recusam escrita (422); ajustes só por correção de registro do PMO |
 | 07/12/2026 | "A" do RACI ou patrocinador com perfil global Leitor aprova (aceite, termo, TAP, baseline): aprovar é ação do papel no projeto; exceção registrada à §2.6 |
 | 07/12/2026 | TRD-06: o limite vale por CR, sobre o impacto dela recalculado na aprovação; CRs pequenas não são somadas (dividir um impacto grande em várias CRs fica como está) |
+| 07/12/2026 | Scrum: o SM registra a Retro e depois encerra a sprint (ação explícita, recusada com SCR-14); os itens não Feitos voltam ao backlog no encerramento |
+| 07/12/2026 | DoD: PO, SM e PMO publicam versões; vale a vigente para itens ainda não Feitos |
+| 07/12/2026 | Backlog: PO, SM e Developers criam itens; só o PO marca Refinado ou Descartado (ordem e Product Goal só o PO, SCR-09) |
+| 07/12/2026 | SCR-20: limite proporcional = teto × dias corridos da sprint / 30 (Planning 8 h, Review 4 h, Retro 3 h); Daily sempre 15 min |
+| 07/12/2026 | Sprint cancelada é final: o PO cancela com motivo, os itens não Feitos voltam, os Feitos continuam Feitos e a próxima Planning é liberada; não há Review de sprint cancelada |
+| 07/12/2026 | Iniciar sprint: PO, SM ou Developer. Abrir Review, abrir Retro e encerrar: só o SM. O PMO não faz transição de método |
+| 07/12/2026 | Trocar PO ou SM: só o PMO, auditado (`method_action`), motivo ≥ 15; PO ≠ SM; PO e SM não acumulam o papel de Developer |
+| 07/12/2026 | Práticas da §3.6 na fatia 6: estimativa (story points com sequência configurável, ou horas), tipo do item com pai e burndown da sprint. DoR, WIP, velocity, burnup e P50/P85 ficam para depois |
+| 07/12/2026 | Datas da sprint: duração padrão do projeto (1–30 dias corridos); a Planning sugere início e término, editáveis até iniciar (≤ 1 mês); ativa, o término trava |
+| 07/12/2026 | Horas no Scrum só em item da sprint em andamento (A fazer, Em andamento ou Feito); NUC-07 igual |
+| 07/12/2026 | Product Goal não é exigido para a Planning |
+| 07/12/2026 | Encerrar ou cancelar o projeto Scrum inteiro fica para a fatia 9 |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -316,7 +361,15 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 
 ## Perguntas abertas para o Igor
 
-Nenhuma. As 4 perguntas da fatia 5b foram respondidas em 07/12/2026 (tabela de decisões acima).
+Fatia 6 (Scrum), levantadas na construção e na revisão:
+1. O Gestor que cria um projeto Scrum não ocupa papel nenhum e deixa de ver o projeto; só o PMO aloca pessoas no Scrum. O Gestor que cria deve entrar como membro (qual papel?) ou ficar como está?
+2. Datas da sprint no passado: hoje a Planning aceita início e término já passados (e sprint de 1 dia), o que permite abrir a Review logo depois de iniciar. Bloquear início antes de hoje, ou exigir duração mínima?
+3. Cancelar sprint ainda em planejamento: o código permite (o PO, com motivo), senão uma Planning abandonada travaria a próxima. A §3.4 só fala de "Em andamento". Confirmar.
+4. Impedimento: qualquer pessoa do Scrum Team resolve ou fecha; a §3.1 diz que o SM "trata". Restringir ao SM?
+5. Datas de Review e Retro: aceitas a partir do início da sprint, até hoje. Exigir Review na data de término ou depois?
+6. Defeito (SCR-19) só se vincula a item Feito. Confirmar.
+
+As 4 perguntas da fatia 5b foram respondidas em 07/12/2026 (tabela de decisões acima).
 
 As perguntas das fatias 1 e 2 foram respondidas em 03/12/2026 (tabela de decisões acima).
 
@@ -334,7 +387,7 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 | NUC-07 | 2 | Depende do apontamento de horas (`time_entry`) e do rate card por vigência |
 | COR-04 | 5 | Feita na fatia 5a (`TRD.execution.rules.test.ts`) |
 | COR-05 | 9 | Depende do Índice de Aderência (`adherence_score`); mesma fonte da correção |
-| USR-06 | 6 (PO/SM) | Parte Gerente/Patrocinador feita na fatia 4; PO e SM dependem do Scrum (`test.todo` em `USR.rules.test.ts`) |
+| USR-06 | 6 (PO/SM) | Feita: Gerente/Patrocinador na fatia 4, PO e SM na fatia 6 (`USR.rules.test.ts`) |
 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
@@ -360,6 +413,13 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 6:
+  - Práticas da §3.6 que ficaram para depois: DoR, quadro com colunas configuráveis e WIP, velocity, burnup e previsão P50/P85 (a previsão entra na saúde da fatia 9).
+  - Encerrar ou cancelar o projeto Scrum inteiro (fatia 9); saúde de sprint (§8.1) e notificações da §9.2 (fatias 9 e 10).
+  - Ação da Retro não é editada nem removida; registrar a Retro de novo acrescenta ações.
+  - Horas de item continuam editáveis depois que a sprint encerra; mudar a sequência de pontos não revalida estimativas.
+  - USR-06 de PO/SM testado pela desativação do usuário; arquivar a Pessoa usa a mesma função, sem teste próprio do Scrum.
+  - Burndown de sprint de 1 dia vira um ponto (visto na captura do e2e).
 - Fatia 5b:
   - A tabela `gate` e a evidência por documento dos gates ficam para a fatia 8, junto de FER-01/02/07 (risco ocorrido → issue, sugestão de Ishikawa, lições sugeridas em projeto novo).
   - Na EAP, as somas de horas e custo ainda incluem as tarefas canceladas (comportamento da fatia 4).

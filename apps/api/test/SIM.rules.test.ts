@@ -719,7 +719,7 @@ describe("Apontamento de horas na tarefa (pendência da fatia 2)", () => {
     const { task } = await newTask(mgr, projectId, { name: "Com horas" });
     const noTarget = await s.call(colab, "POST", "/api/time-entries", { projectId, workDate: "2027-03-01", hours: 2 });
     expect(noTarget.statusCode).toBe(422);
-    expect(noTarget.json().missing).toEqual(expect.arrayContaining([expect.stringMatching(/taskId/)]));
+    expect(noTarget.json().missing).toEqual(expect.arrayContaining([expect.stringMatching(/tarefa/)]));
     const ok = await s.call(colab, "POST", "/api/time-entries", { projectId, taskId: task.id, workDate: "2027-03-01", hours: 2 });
     expect(ok.statusCode).toBe(201);
     expect(ok.json()).toMatchObject({ taskId: task.id, taskName: "Com horas" });

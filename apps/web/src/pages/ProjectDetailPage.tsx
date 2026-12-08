@@ -20,6 +20,7 @@ import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
 import type { Project } from "./ProjectsPage";
 import { TraditionalProject } from "./TraditionalProject";
+import { ScrumProject } from "./ScrumProject";
 
 export type { TimeEntry } from "../components/ProjectPanels";
 
@@ -55,6 +56,8 @@ export function ProjectDetailPage() {
           <SimpleProject projectId={id} />
         ) : p.type === "traditional" ? (
           <TraditionalProject projectId={id} />
+        ) : p.type === "scrum" ? (
+          <ScrumProject projectId={id} />
         ) : (
           <>
             <MembersPanel projectId={id} />

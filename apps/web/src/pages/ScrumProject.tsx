@@ -1,0 +1,96 @@
+import { useState } from "react";
+import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
+import { BlockedPanel } from "../components/BlockedPanel";
+import { Button } from "../components/Button";
+import { WarningPanel } from "../components/WarningPanel";
+import { BacklogTab } from "../components/scrum/BacklogTab";
+import { GoalDodTab } from "../components/scrum/GoalDodTab";
+import { ImpedimentsTab } from "../components/scrum/ImpedimentsTab";
+import { ScrumRolesDialog } from "../components/scrum/ScrumRolesDialog";
+import { SprintTab } from "../components/scrum/SprintTab";
+import { useSession } from "../lib/session";
+import { useScrum } from "../lib/scrum";
+import { asRuleError } from "../lib/format";
+import { t } from "../i18n/pt-BR";
+
+type Tab = "sprint" | "backlog" | "goal" | "impediments" | "members" | "hours";
+const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "members", "hours"];
+
+/** Projeto Scrum: cabeçalho do time e abas Sprint · Product Backlog · Product Goal e DoD · Impedimentos · Membros · Horas. Só exibe e chama a API. */
+export function ScrumProject({ projectId }: { projectId: string }) {
+  const [tab, setTab] = useState<Tab>("sprint");
+  const [roles, setRoles] = useState(false);
+  const { session } = useSession();
+  const isPmo = session?.user.globalRole === "pmo";
+  const q = useScrum(projectId);
+  const o = q.data;
+
+  return (
+    <>
+      {q.error && <BlockedPanel error={asRuleError(q.error)} />}
+      {o && (
+        <div className="bg-surface border border-border rounded-lg px-5 py-4 flex flex-col gap-3">
+          <dl className="m-0 flex flex-wrap gap-x-8 gap-y-2 text-label">
+            <div className="flex flex-col">
+              <dt className="text-caption text-text-muted">{t.scrum.productOwner}</dt>
+              <dd className="m-0">{o.productOwner.name}</dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-caption text-text-muted">{t.scrum.scrumMaster}</dt>
+              <dd className="m-0">{o.scrumMaster.name}</dd>
+            </div>
+            <div className="flex flex-col">
+              <dt className="text-caption text-text-muted">{t.scrum.developers}</dt>
+              <dd className="m-0 num">{t.scrum.developersCount(o.developers.length)}</dd>
+            </div>
+            <div className="flex flex-col min-w-0 flex-1">
+              <dt className="text-caption text-text-muted">{t.scrum.activeGoal}</dt>
+              <dd className="m-0" data-testid="header-goal">
+                {o.activeGoal?.text ?? <span className="text-text-muted">{t.scrum.noGoal}</span>}
+              </dd>
+            </div>
+            {isPmo && (
+              <div className="ml-auto flex items-end">
+                <Button onClick={() => setRoles(true)}>{t.scrum.changeRoles}</Button>
+              </div>
+            )}
+          </dl>
+          <WarningPanel messages={o.warnings.map((w) => w.message)} />
+        </div>
+      )}
+      {roles && o && <ScrumRolesDialog projectId={projectId} overview={o} onClose={() => setRoles(false)} />}
+      <div role="tablist" aria-label={t.scrum.tabsLabel} className="flex gap-1 border-b border-border">
+        {TABS.map((k, i) => (
+          <button
+            key={k}
+            id={`stab-${k}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            aria-controls={`spanel-${k}`}
+            tabIndex={tab === k ? 0 : -1}
+            onClick={() => setTab(k)}
+            onKeyDown={(e) => {
+              const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+              if (!d) return;
+              const next = TABS[(i + d + TABS.length) % TABS.length]!;
+              setTab(next);
+              document.getElementById(`stab-${next}`)?.focus();
+            }}
+            className="h-10 px-4 -mb-px bg-transparent border-0 border-b-2 border-transparent text-body text-text-muted cursor-pointer transition-colors duration-150 ease-out hover:text-text aria-selected:text-accent aria-selected:border-accent aria-selected:font-medium"
+          >
+            {t.scrum.tabs[k]}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`spanel-${tab}`} aria-labelledby={`stab-${tab}`} className="flex flex-col gap-6">
+        {o && tab === "sprint" && <SprintTab projectId={projectId} overview={o} goImpediments={() => setTab("impediments")} />}
+        {o && tab === "backlog" && <BacklogTab projectId={projectId} overview={o} />}
+        {o && tab === "goal" && <GoalDodTab projectId={projectId} overview={o} />}
+        {o && tab === "impediments" && <ImpedimentsTab projectId={projectId} overview={o} />}
+        {tab === "members" && <MembersPanel projectId={projectId} roles={["developer"]} />}
+        {tab === "hours" && <ProjectHours projectId={projectId} />}
+      </div>
+    </>
+  );
+}

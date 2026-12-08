@@ -27,6 +27,13 @@ import {
   ABSENCE_REASONS,
   ALERT_SEVERITIES,
   AUDIT_ACTIONS,
+  BACKLOG_ITEM_KINDS,
+  BACKLOG_ITEM_STATUSES,
+  PRODUCT_GOAL_STATUSES,
+  RETRO_ACTION_STATUSES,
+  SPRINT_EVENT_KINDS,
+  SPRINT_ITEM_OUTCOMES,
+  SPRINT_STATES,
   CR_STATUSES,
   CUSTOM_FIELD_ENTITIES,
   CUSTOM_FIELD_TYPES,
@@ -347,7 +354,7 @@ export const timeEntry = pgTable(
       .notNull()
       .references(() => person.id),
     taskId: uuid("task_id").references(() => task.id),
-    backlogItemId: uuid("backlog_item_id"),
+    backlogItemId: uuid("backlog_item_id").references((): AnyPgColumn => backlogItem.id),
     opsCardId: uuid("ops_card_id"),
     workDate: date("work_date").notNull(),
     hours: numeric("hours", { precision: 5, scale: 2 }).notNull(),
@@ -357,7 +364,7 @@ export const timeEntry = pgTable(
   },
   (t) => [
     check("time_entry_hours_positive", sql`${t.hours} > 0`),
-    // Fatia 3: exatamente um alvo (§13). FKs de backlog_item e ops_card vêm nas fatias 6 e 11.
+    // Fatia 3: exatamente um alvo (§13). FK de backlog_item na fatia 6; ops_card na 11.
     check("time_entry_exactly_one_target", sql`num_nonnulls(${t.taskId}, ${t.backlogItemId}, ${t.opsCardId}) = 1`),
     index("time_entry_person_date_idx").on(t.personId, t.workDate),
     index("time_entry_project_date_idx").on(t.projectId, t.workDate),
@@ -834,9 +841,9 @@ export const issue = pgTable(
     resolution: text("resolution"),
     riskId: uuid("risk_id").references(() => risk.id),
     taskId: uuid("task_id").references(() => task.id),
-    /** backlog_item_id e sprint_id: FKs na fatia 6. */
-    backlogItemId: uuid("backlog_item_id"),
-    sprintId: uuid("sprint_id"),
+    /** Fatia 6: impedimento (kind = impediment) da sprint e item afetado. */
+    backlogItemId: uuid("backlog_item_id").references((): AnyPgColumn => backlogItem.id),
+    sprintId: uuid("sprint_id").references((): AnyPgColumn => sprint.id),
     category: text("category"),
     transferredTo: text("transferred_to"),
     customFields: jsonb("custom_fields").notNull().default({}),
@@ -883,3 +890,202 @@ export const closureTerm = pgTable(
   },
   (t) => [uniqueIndex("closure_term_project_uq").on(t.projectId)],
 );
+
+// ---------- Scrum (fatia 6) ----------
+
+export const productGoalStatusEnum = pgEnum("product_goal_status", PRODUCT_GOAL_STATUSES);
+export const backlogItemKindEnum = pgEnum("backlog_item_kind", BACKLOG_ITEM_KINDS);
+export const backlogItemStatusEnum = pgEnum("backlog_item_status", BACKLOG_ITEM_STATUSES);
+export const sprintStateEnum = pgEnum("sprint_state", SPRINT_STATES);
+export const sprintEventKindEnum = pgEnum("sprint_event_kind", SPRINT_EVENT_KINDS);
+export const sprintItemOutcomeEnum = pgEnum("sprint_item_outcome", SPRINT_ITEM_OUTCOMES);
+export const retroActionStatusEnum = pgEnum("retro_action_status", RETRO_ACTION_STATUSES);
+
+/**
+ * Escopo ágil (§13): Scrum tem um por projeto (wbs_node_id nulo); o Híbrido,
+ * um por pacote ágil (fatia 7). Todas as regras SCR valem por escopo.
+ */
+export const agileScope = pgTable(
+  "agile_scope",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    wbsNodeId: uuid("wbs_node_id").references(() => wbsNode.id),
+    productOwnerId: uuid("product_owner_id")
+      .notNull()
+      .references(() => person.id),
+    scrumMasterId: uuid("scrum_master_id")
+      .notNull()
+      .references(() => person.id),
+    sprintLengthDays: integer("sprint_length_days").notNull().default(14),
+    /** Práticas opcionais (§3.6): { estimation, pointsSequence }. */
+    practices: jsonb("practices").notNull().default({}),
+  },
+  (t) => [
+    // SCR-01: uma pessoa em cada papel; decisão do Igor (07/12/2026): PO ≠ SM.
+    check("agile_scope_po_sm_distinct", sql`${t.productOwnerId} <> ${t.scrumMasterId}`),
+    check("agile_scope_sprint_length", sql`${t.sprintLengthDays} between 1 and 30`),
+    uniqueIndex("agile_scope_project_uq").on(t.projectId).where(sql`${t.wbsNodeId} IS NULL AND ${t.archivedAt} IS NULL`),
+    uniqueIndex("agile_scope_wbs_uq").on(t.wbsNodeId).where(sql`${t.wbsNodeId} IS NOT NULL AND ${t.archivedAt} IS NULL`),
+  ],
+);
+
+/** Definition of Done versionada; a de maior versão é a vigente (SCR-02, SCR-10). */
+export const definitionOfDone = pgTable(
+  "definition_of_done",
+  {
+    ...standard(),
+    agileScopeId: uuid("agile_scope_id")
+      .notNull()
+      .references(() => agileScope.id),
+    version: integer("version").notNull(),
+    /** [{ id, text }] */
+    criteria: jsonb("criteria").notNull(),
+    activeFrom: tstz("active_from").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("definition_of_done_version_uq").on(t.agileScopeId, t.version)],
+);
+
+/** Product Goal: um ativo por escopo (SCR-21). */
+export const productGoal = pgTable(
+  "product_goal",
+  {
+    ...standard(),
+    agileScopeId: uuid("agile_scope_id")
+      .notNull()
+      .references(() => agileScope.id),
+    text: text("text").notNull(),
+    status: productGoalStatusEnum("status").notNull().default("active"),
+    closedAt: tstz("closed_at"),
+  },
+  (t) => [
+    uniqueIndex("product_goal_one_active_uq").on(t.agileScopeId).where(sql`${t.status} = 'active' AND ${t.archivedAt} IS NULL`),
+  ],
+);
+
+export const sprint = pgTable(
+  "sprint",
+  {
+    ...standard(),
+    agileScopeId: uuid("agile_scope_id")
+      .notNull()
+      .references(() => agileScope.id),
+    number: integer("number").notNull(),
+    goal: text("goal"),
+    plan: text("plan"),
+    startDate: date("start_date").notNull(),
+    endDate: date("end_date").notNull(),
+    state: sprintStateEnum("state").notNull().default("planning"),
+    startedAt: tstz("started_at"),
+    closedAt: tstz("closed_at"),
+    cancelledBy: uuid("cancelled_by").references(() => appUser.id),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [
+    check("sprint_dates", sql`${t.endDate} >= ${t.startDate}`),
+    // SCR-05: até 1 mês.
+    check("sprint_max_month", sql`${t.endDate} < ${t.startDate} + interval '1 month'`),
+    uniqueIndex("sprint_number_uq").on(t.agileScopeId, t.number),
+    // SCR-04 e SCR-16: no máximo uma sprint aberta (planejamento a Retro) por escopo.
+    uniqueIndex("sprint_one_open_uq")
+      .on(t.agileScopeId)
+      .where(sql`${t.state} IN ('planning', 'active', 'review', 'retro') AND ${t.archivedAt} IS NULL`),
+  ],
+);
+
+export const backlogItem = pgTable(
+  "backlog_item",
+  {
+    ...standard(),
+    agileScopeId: uuid("agile_scope_id")
+      .notNull()
+      .references(() => agileScope.id),
+    code: text("code").notNull(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => backlogItem.id),
+    kind: backlogItemKindEnum("kind").notNull().default("story"),
+    title: text("title").notNull(),
+    description: text("description"),
+    acceptanceCriteria: text("acceptance_criteria"),
+    rank: text("rank").notNull(),
+    estimate: numeric("estimate", { precision: 8, scale: 2 }),
+    status: backlogItemStatusEnum("status").notNull().default("new"),
+    sprintId: uuid("sprint_id").references(() => sprint.id),
+    /** Ids dos critérios da DoD vigente marcados (SCR-10). */
+    dodChecks: jsonb("dod_checks").notNull().default([]),
+    dorChecks: jsonb("dor_checks").notNull().default([]),
+    doneAt: tstz("done_at"),
+    /** Versão da DoD cumprida quando virou Feito. */
+    doneDodVersion: integer("done_dod_version"),
+    defectOfItemId: uuid("defect_of_item_id").references((): AnyPgColumn => backlogItem.id),
+    /** SCR-15: quantas vezes voltou de uma sprint (marca de retorno). */
+    returnedCount: integer("returned_count").notNull().default(0),
+    customFields: jsonb("custom_fields").notNull().default({}),
+  },
+  (t) => [
+    uniqueIndex("backlog_item_code_uq").on(t.agileScopeId, t.code),
+    index("backlog_item_rank_idx").on(t.agileScopeId, t.rank),
+    index("backlog_item_sprint_idx").on(t.sprintId),
+    check("backlog_item_sprint_status", sql`(${t.sprintId} IS NULL) = (${t.status}::text NOT IN ('todo', 'in_progress', 'done'))`),
+    check("backlog_item_done_at", sql`(${t.status}::text = 'done') = (${t.doneAt} IS NOT NULL)`),
+    check("backlog_item_estimate_positive", sql`${t.estimate} IS NULL OR ${t.estimate} > 0`),
+  ],
+);
+
+/** Histórico de cada item em cada sprint (SCR-15); entrada no meio da sprint exige o PO (SCR-08). */
+export const sprintItem = pgTable(
+  "sprint_item",
+  {
+    ...standard(),
+    sprintId: uuid("sprint_id")
+      .notNull()
+      .references(() => sprint.id),
+    backlogItemId: uuid("backlog_item_id")
+      .notNull()
+      .references(() => backlogItem.id),
+    addedAt: tstz("added_at").notNull().defaultNow(),
+    addedMidSprint: boolean("added_mid_sprint").notNull().default(false),
+    renegotiatedByPoId: uuid("renegotiated_by_po_id").references(() => person.id),
+    renegotiationNote: text("renegotiation_note"),
+    outcome: sprintItemOutcomeEnum("outcome"),
+  },
+  (t) => [
+    uniqueIndex("sprint_item_uq").on(t.sprintId, t.backlogItemId).where(sql`${t.archivedAt} IS NULL`),
+    check("sprint_item_mid_sprint_po", sql`NOT ${t.addedMidSprint} OR ${t.renegotiatedByPoId} IS NOT NULL`),
+  ],
+);
+
+/** Eventos da sprint (§3.3). Review e Retro guardam os dados em `data`. */
+export const sprintEvent = pgTable(
+  "sprint_event",
+  {
+    ...standard(),
+    sprintId: uuid("sprint_id")
+      .notNull()
+      .references(() => sprint.id),
+    kind: sprintEventKindEnum("kind").notNull(),
+    heldOn: date("held_on").notNull(),
+    durationMinutes: integer("duration_minutes").notNull(),
+    notes: text("notes"),
+    data: jsonb("data").notNull().default({}),
+  },
+  (t) => [
+    check("sprint_event_duration", sql`${t.durationMinutes} > 0`),
+    uniqueIndex("sprint_event_once_uq")
+      .on(t.sprintId, t.kind)
+      .where(sql`${t.kind} <> 'daily' AND ${t.archivedAt} IS NULL`),
+  ],
+);
+
+/** Ação de melhoria da Retro (SCR-14, SCR-17). */
+export const retroAction = pgTable("retro_action", {
+  ...standard(),
+  sprintId: uuid("sprint_id")
+    .notNull()
+    .references(() => sprint.id),
+  description: text("description").notNull(),
+  ownerPersonId: uuid("owner_person_id").references(() => person.id),
+  backlogItemId: uuid("backlog_item_id").references(() => backlogItem.id),
+  status: retroActionStatusEnum("status").notNull().default("open"),
+});

@@ -45,7 +45,8 @@ export interface TimeEntry {
   cost?: string | null;
 }
 
-export function MembersPanel({ projectId: id }: { projectId: string }) {
+/** `roles` restringe o select de papéis (Scrum: só Developer; PO e SM mudam em "Trocar PO ou SM"). */
+export function MembersPanel({ projectId: id, roles }: { projectId: string; roles?: readonly string[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { can } = useSession();
@@ -128,6 +129,7 @@ export function MembersPanel({ projectId: id }: { projectId: string }) {
         <MemberDialog
           projectId={id}
           member={editing === "new" ? null : editing}
+          roles={roles}
           taken={new Set((members.data ?? []).map((m) => m.personId))}
           onDone={(w) => setWarnings(w)}
           onClose={() => setEditing(null)}
@@ -141,12 +143,14 @@ function MemberDialog({
   projectId,
   member,
   taken,
+  roles,
   onDone,
   onClose,
 }: {
   projectId: string;
   member: Member | null;
   taken: Set<string>;
+  roles?: readonly string[] | undefined;
   onDone: (warnings: string[]) => void;
   onClose: () => void;
 }) {
@@ -154,7 +158,7 @@ function MemberDialog({
   const toast = useToast();
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), enabled: !member });
   const [personId, setPersonId] = useState("");
-  const [role, setRole] = useState<string>("team_member");
+  const [role, setRole] = useState<string>(roles?.[0] ?? "team_member");
   const [pct, setPct] = useState(member?.allocationPct ? String(Number(member.allocationPct)) : "");
   const [start, setStart] = useState(member?.startDate ?? "");
   const [end, setEnd] = useState(member?.endDate ?? "");
@@ -195,7 +199,7 @@ function MemberDialog({
               required
               options={[{ value: "", label: t.projects2.choosePerson }, ...(persons.data ?? []).filter((p) => !taken.has(p.id)).map((p) => ({ value: p.id, label: p.name }))]}
             />
-            <SelectField label={t.projects2.role} value={role} onChange={(e) => setRole(e.target.value)} options={PROJECT_ROLES.map((r) => ({ value: r, label: t.projectRoles[r] ?? r }))} />
+            <SelectField label={t.projects2.role} value={role} onChange={(e) => setRole(e.target.value)} options={(roles ?? PROJECT_ROLES).map((r) => ({ value: r, label: t.projectRoles[r] ?? r }))} />
           </>
         )}
         <TextField label={t.projects2.allocation} type="number" min="0" step="1" value={pct} onChange={(e) => setPct(e.target.value)} />

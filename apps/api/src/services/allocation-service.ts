@@ -18,6 +18,7 @@ import { RuleError, notFound } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
 import { assertManagesProject, getProject } from "./project-service.js";
+import { assertScrumMember, evaluateTeamSize } from "./scrum-service.js";
 import { evaluateOverdue, orgToday } from "./simple-rules-service.js";
 
 /**
@@ -135,6 +136,7 @@ export function addMember(db: Db, auth: AuthCtx, projectId: string, input: Membe
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
     await assertNotRequiredRole(tx, projectId, input.role);
+    await assertScrumMember(tx, projectId, input.personId, input.role, true);
     const [p] = await tx.select({ id: person.id }).from(person).where(and(eq(person.id, input.personId), isNull(person.archivedAt)));
     if (!p) throw notFound("Pessoa");
     assertPeriod(input.startDate, input.endDate);
@@ -165,7 +167,7 @@ export function addMember(db: Db, auth: AuthCtx, projectId: string, input: Membe
         .returning({ id: projectMember.id });
       id = r!.id;
     }
-    const warnings = await evaluateOverload(tx, input.personId);
+    const warnings = [...(await evaluateOverload(tx, input.personId)), ...(await evaluateTeamSize(tx, projectId))];
     await refreshOverdueOwners(tx, projectId);
     return { member: await getOne(tx, projectId, id), warnings };
   });
@@ -195,7 +197,9 @@ export function archiveMember(db: Db, auth: AuthCtx, projectId: string, id: stri
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
     const cur = await getOne(tx, projectId, id);
     await assertNotRequiredRole(tx, projectId, cur.role);
+    await assertScrumMember(tx, projectId, cur.personId, cur.role, false);
     await tx.update(projectMember).set({ archivedAt: sql`now()` }).where(eq(projectMember.id, id));
+    await evaluateTeamSize(tx, projectId);
     const warnings = await evaluateOverload(tx, cur.personId);
     await refreshOverdueOwners(tx, projectId);
     return { id, archived: true, warnings };

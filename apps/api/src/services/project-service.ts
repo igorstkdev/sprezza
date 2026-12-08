@@ -5,6 +5,7 @@ import { withTx, type Db, type Tx } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { evaluateOverload } from "./allocation-service.js";
+import { createScrum } from "./scrum-service.js";
 import { evaluateOverdue, orgToday, recomputeSimpleHealth } from "./simple-rules-service.js";
 
 export interface ProjectSummary {
@@ -26,7 +27,7 @@ export interface ProjectSummary {
 }
 
 /** PMO vê todos; os demais, só onde são membros; Leitor também onde tem escopo concedido. */
-function visibleTo(auth: AuthCtx): SQL {
+export function visibleTo(auth: AuthCtx): SQL {
   if (auth.role === "pmo") return sql`true`;
   const member = sql`exists (select 1 from project_member m
       where m.project_id = p.id and m.person_id = ${auth.personId} and m.archived_at is null)`;
@@ -149,7 +150,7 @@ export async function assertActivePerson(tx: Tx, personId: string, label: string
   }
 }
 
-async function insertedSummary(tx: Tx, id: string): Promise<ProjectSummary> {
+export async function insertedSummary(tx: Tx, id: string): Promise<ProjectSummary> {
   const out = await tx.execute<ProjectSummary & Record<string, unknown>>(sql`select ${COLUMNS} from project p where p.id = ${id}`);
   return out.rows[0]!;
 }
@@ -159,7 +160,8 @@ async function insertedSummary(tx: Tx, id: string): Promise<ProjectSummary> {
  * Simples (decisão do Igor, 04/12/2026): o Gestor que cria vira Responsável; o PMO indica.
  * Tradicional (fatia 4): patrocinador, gerente e início obrigatórios; nasce na
  * Iniciação com o TAP em rascunho. O Gestor que cria vira o Gerente.
- * Scrum e Híbrido chegam nas fatias 6 e 7.
+ * Scrum (fatia 6): PO e SM obrigatórios (SCR-01), Developers opcionais.
+ * Híbrido chega na fatia 7.
  */
 export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
   assertCan(auth, "createProject");
@@ -167,9 +169,12 @@ export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
     throw new RuleError(422, "VALIDATION", "Período do projeto inválido.", ["Término em ou após o início"]);
   }
   if (input.type === "traditional") return createTraditional(db, auth, input);
+  if (input.type === "scrum") {
+    return createScrum(db, auth, input);
+  }
   if (input.type !== "simple") {
-    throw new RuleError(422, "VALIDATION", "Por enquanto só é possível criar projetos Simples ou Tradicionais.", [
-      "Tipo Simples ou Tradicional (Scrum e Híbrido chegam nas próximas versões)",
+    throw new RuleError(422, "VALIDATION", "Por enquanto só é possível criar projetos Simples, Tradicionais ou Scrum.", [
+      "Tipo Simples, Tradicional ou Scrum (Híbrido chega na próxima versão)",
     ]);
   }
   const responsible = auth.role === "manager" ? auth.personId : input.responsiblePersonId;

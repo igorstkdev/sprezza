@@ -1,5 +1,5 @@
 // Acesso e gestão de usuários (docs/spec/02-nucleo-comum.md §2.6).
-// USR-06 (papel obrigatório) entra nas fatias 4/6, com os papéis de projeto.
+// USR-06 (papel obrigatório): Gerente/Patrocinador na fatia 4, PO/SM na fatia 6.
 import { describe, expect, test } from "vitest";
 import { addViewerScope, createProject } from "../src/db/seed.js";
 import { PASSWORD, setupSuite } from "./helpers.js";
@@ -298,7 +298,32 @@ describe("USR", () => {
   });
 
   // Regras transferidas (docs/progresso.md, "Regras transferidas").
-  test.todo("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto — fatia 6 (PO e SM)");
+  test("USR-06 desativar o único PO de um Scrum ativo é recusado e indica o projeto", async () => {
+    const org = await s.newOrg(["admin", "pmo", "contributor", "contributor", "contributor"]);
+    const [adminU, pmoU, poU, smU, newPoU] = org.list as [
+      (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0], (typeof org.list)[0],
+    ];
+    const pmo = await s.login(pmoU);
+    const p = await s.call(pmo, "POST", "/api/projects", {
+      code: `SC-${org.tag}`, name: "Portal", type: "scrum",
+      productOwnerPersonId: poU.personId, scrumMasterPersonId: smU.personId,
+    });
+    expect(p.statusCode, p.body).toBe(201);
+    const admin = await s.login(adminU);
+    for (const u of [poU, smU]) {
+      const r = await s.call(admin, "POST", `/api/users/${u.userId}/deactivate`);
+      expect(r.statusCode).toBe(409);
+      expect(r.json().code).toBe("USR-06");
+      expect(r.json().missing[0]).toContain(`SC-${org.tag}`);
+      expect(r.json().missing[0]).toContain(u === poU ? "Product Owner" : "Scrum Master");
+    }
+    // Depois da substituição pelo PMO (decisão do Igor, 07/12/2026), o antigo PO sai.
+    const sw = await s.call(pmo, "POST", `/api/projects/${p.json().id}/scrum/roles`, {
+      productOwnerPersonId: newPoU.personId, reason: "Troca de área do Product Owner",
+    });
+    expect(sw.statusCode, sw.body).toBe(200);
+    expect((await s.call(admin, "POST", `/api/users/${poU.userId}/deactivate`)).statusCode).toBe(200);
+  });
 
   test("USR-06 desativar o Gerente ou o Patrocinador de um Tradicional ativo é recusado e indica o projeto", async () => {
     const org = await s.newOrg(["admin", "pmo", "manager", "contributor", "manager"]);

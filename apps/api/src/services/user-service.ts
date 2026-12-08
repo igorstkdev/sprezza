@@ -163,17 +163,24 @@ async function revokeAll(tx: Tx, userId: string) {
 
 /**
  * USR-06: a Pessoa não pode sair enquanto ocupar papel obrigatório (Patrocinador
- * ou Gerente; PO e SM na fatia 6) em projeto ativo. Indica os projetos.
+ * ou Gerente; Product Owner ou Scrum Master, fatia 6) em projeto ativo. Indica os projetos.
  */
 export async function assertNoRequiredRole(tx: Tx, personId: string): Promise<void> {
   const r = await tx.execute<{ label: string } & Record<string, unknown>>(
-    sql`select p.code || ' — ' || p.name || ' (' ||
+    sql`select label from (
+          select p.code, p.code || ' — ' || p.name || ' (' ||
                case when p.sponsor_person_id = ${personId} and p.manager_person_id = ${personId} then 'Patrocinador e Gerente'
                     when p.sponsor_person_id = ${personId} then 'Patrocinador' else 'Gerente' end || ')' as label
-        from project p
-        where p.archived_at is null and p.status = 'active' and p.type in ('traditional', 'hybrid')
-          and (p.sponsor_person_id = ${personId} or p.manager_person_id = ${personId})
-        order by p.code`,
+          from project p
+          where p.archived_at is null and p.status = 'active' and p.type in ('traditional', 'hybrid')
+            and (p.sponsor_person_id = ${personId} or p.manager_person_id = ${personId})
+          union all
+          select p.code, p.code || ' — ' || p.name || ' (' ||
+               case when a.product_owner_id = ${personId} then 'Product Owner' else 'Scrum Master' end || ')'
+          from project p join agile_scope a on a.project_id = p.id and a.archived_at is null
+          where p.archived_at is null and p.status = 'active'
+            and (a.product_owner_id = ${personId} or a.scrum_master_id = ${personId})
+        ) x order by code, label`,
   );
   if (r.rows.length) {
     throw new RuleError(

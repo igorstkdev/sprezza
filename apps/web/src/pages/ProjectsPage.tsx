@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import type { RuleErrorBody } from "@sprezza/shared";
+import { ESTIMATION_MODES, SPRINT_LENGTH_MAX_DAYS, SPRINT_LENGTH_MIN_DAYS, type EstimationMode, type RuleErrorBody } from "@sprezza/shared";
 import { api, ApiError } from "../lib/api";
 import { useSession } from "../lib/session";
 import { asRuleError } from "../lib/format";
@@ -92,7 +92,12 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   // Só esconde o campo; o servidor decide (Gestor vira Responsável sozinho).
   const askResponsible = session?.user.globalRole === "pmo";
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
-  const [kind, setKind] = useState<"simple" | "traditional">("simple");
+  const [kind, setKind] = useState<"simple" | "traditional" | "scrum">("simple");
+  const [poId, setPoId] = useState("");
+  const [smId, setSmId] = useState("");
+  const [devIds, setDevIds] = useState<string[]>([]);
+  const [sprintDays, setSprintDays] = useState("14");
+  const [estimation, setEstimation] = useState<EstimationMode>("points");
   const [sponsorId, setSponsorId] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -105,7 +110,18 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
     e.preventDefault();
     try {
       const body =
-        kind === "traditional"
+        kind === "scrum"
+          ? {
+              code,
+              name,
+              type: "scrum",
+              ...(poId ? { productOwnerPersonId: poId } : {}),
+              ...(smId ? { scrumMasterPersonId: smId } : {}),
+              developerPersonIds: devIds,
+              sprintLengthDays: Number(sprintDays),
+              estimation,
+            }
+          : kind === "traditional"
           ? {
               code,
               name,
@@ -122,8 +138,8 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
               ...(start ? { startDate: start } : {}),
               ...(end ? { endDate: end } : {}),
             };
-      const p = await api<Project>("POST", "/api/projects", body);
-      toast(t.projects3.created);
+      const p = await api<Project & { warnings?: { code: string; message: string }[] }>("POST", "/api/projects", body);
+      toast(t.projects3.created, p.warnings?.length ? { message: p.warnings.map((w) => w.message).join(" "), tone: "accent" } : undefined);
       void qc.invalidateQueries({ queryKey: ["projects"] });
       onCreated(p.id);
     } catch (err) {
@@ -132,12 +148,12 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   }
 
   return (
-    <Dialog open onClose={onClose} title={t.projects3.new} width={500}>
-      <form onSubmit={submit} className="flex flex-col gap-4">
+    <Dialog open onClose={onClose} title={t.projects3.new} width={580}>
+      <form onSubmit={submit} noValidate={kind === "scrum"} className="flex flex-col gap-4">
         <fieldset className="m-0 p-0 border-0 flex flex-col gap-1.5">
           <legend className="p-0 mb-1.5 text-label">{t.newProject.type}</legend>
-          <div className="grid grid-cols-2 gap-3">
-            {(["simple", "traditional"] as const).map((k) => (
+          <div className="grid grid-cols-3 gap-3">
+            {(["simple", "traditional", "scrum"] as const).map((k) => (
               <label
                 key={k}
                 className={
@@ -163,7 +179,22 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
             options={[{ value: "", label: t.newProject.chooseSponsor }, ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name }))]}
           />
         )}
-        {askResponsible && (
+        {kind === "scrum" && (
+          <ScrumFields
+            persons={persons.data ?? []}
+            poId={poId}
+            setPoId={setPoId}
+            smId={smId}
+            setSmId={setSmId}
+            devIds={devIds}
+            setDevIds={setDevIds}
+            sprintDays={sprintDays}
+            setSprintDays={setSprintDays}
+            estimation={estimation}
+            setEstimation={setEstimation}
+          />
+        )}
+        {askResponsible && kind !== "scrum" && (
           <SelectField
             label={kind === "traditional" ? t.newProject.manager : t.projects3.responsible}
             value={responsibleId}
@@ -175,7 +206,7 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
             ]}
           />
         )}
-        {kind === "traditional" ? (
+        {kind === "scrum" ? null : kind === "traditional" ? (
           <TextField label={t.newProject.startDate} type="date" value={start} onChange={(e) => setStart(e.target.value)} required />
         ) : (
           <div className="grid grid-cols-2 gap-4">
@@ -192,5 +223,63 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Campos do Scrum: PO e SM (uma pessoa em cada), Developers, duração da sprint e estimativa. O servidor valida (SCR-01). */
+function ScrumFields(p: {
+  persons: Person[];
+  poId: string;
+  setPoId: (v: string) => void;
+  smId: string;
+  setSmId: (v: string) => void;
+  devIds: string[];
+  setDevIds: (v: string[]) => void;
+  sprintDays: string;
+  setSprintDays: (v: string) => void;
+  estimation: EstimationMode;
+  setEstimation: (v: EstimationMode) => void;
+}) {
+  const opts = [{ value: "", label: t.scrum.choosePerson }, ...p.persons.map((x) => ({ value: x.id, label: x.name }))];
+  return (
+    <>
+      <SelectField label={`${t.scrum.productOwner} (${t.scrum.required})`} value={p.poId} onChange={(e) => p.setPoId(e.target.value)} options={opts} />
+      <SelectField label={`${t.scrum.scrumMaster} (${t.scrum.required})`} value={p.smId} onChange={(e) => p.setSmId(e.target.value)} options={opts} />
+      <fieldset className="m-0 p-0 border-0 flex flex-col gap-1.5">
+        <legend className="p-0 mb-1.5 text-label">{t.scrum.developers}</legend>
+        <span className="text-caption text-text-muted">{t.scrum.developersHint}</span>
+        <div className="max-h-40 overflow-y-auto flex flex-col gap-0.5 border border-border rounded-md p-2 bg-surface">
+          {p.persons
+            .filter((x) => x.id !== p.poId && x.id !== p.smId)
+            .map((x) => (
+              <label key={x.id} className="flex items-center gap-2 px-1 py-0.5 cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[var(--accent)]"
+                  checked={p.devIds.includes(x.id)}
+                  onChange={(e) => p.setDevIds(e.target.checked ? [...p.devIds, x.id] : p.devIds.filter((i) => i !== x.id))}
+                />
+                {x.name}
+              </label>
+            ))}
+        </div>
+      </fieldset>
+      <div className="grid grid-cols-2 gap-4">
+        <TextField
+          label={t.scrum.sprintLength}
+          type="number"
+          min={SPRINT_LENGTH_MIN_DAYS}
+          max={SPRINT_LENGTH_MAX_DAYS}
+          value={p.sprintDays}
+          onChange={(e) => p.setSprintDays(e.target.value)}
+        />
+        <SelectField
+          label={t.scrum.estimation}
+          value={p.estimation}
+          onChange={(e) => p.setEstimation(e.target.value as EstimationMode)}
+          options={ESTIMATION_MODES.map((m) => ({ value: m, label: t.scrum.estimationModes[m]! }))}
+        />
+      </div>
+    </>
   );
 }

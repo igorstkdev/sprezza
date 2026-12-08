@@ -5,11 +5,12 @@
 // Decisões do Igor (03/12/2026): cada pessoa aponta só as próprias horas, em
 // projeto do qual é membro; sem valor/hora vigente o apontamento é recusado
 // (422 NUC-07); valor/hora e custo só o PMO vê. Desde a fatia 3 o apontamento
-// tem exatamente um alvo: por ora a tarefa, do mesmo projeto.
+// tem exatamente um alvo: a tarefa, do mesmo projeto, ou (fatia 6) o item de
+// backlog do Scrum.
 import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { can, PROJECT_PHASE_LABELS, TASK_STATUS_LABELS, timeEntryInputSchema, type ProjectPhase, type TaskStatus, type TimeEntryUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { person, project, task, timeEntry } from "../db/schema.js";
+import { backlogItem, person, project, task, timeEntry } from "../db/schema.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { resolveAlert } from "./alert-service.js";
@@ -25,6 +26,8 @@ const columns = {
   personName: person.name,
   taskId: timeEntry.taskId,
   taskName: task.name,
+  backlogItemId: timeEntry.backlogItemId,
+  backlogItemTitle: backlogItem.title,
   workDate: timeEntry.workDate,
   hours: timeEntry.hours,
   description: timeEntry.description,
@@ -47,6 +50,7 @@ function select(tx: Tx, where: SQL | undefined) {
     .innerJoin(project, eq(project.id, timeEntry.projectId))
     .innerJoin(person, eq(person.id, timeEntry.personId))
     .leftJoin(task, eq(task.id, timeEntry.taskId))
+    .leftJoin(backlogItem, eq(backlogItem.id, timeEntry.backlogItemId))
     .where(and(isNull(timeEntry.archivedAt), where))
     .orderBy(desc(timeEntry.workDate), desc(timeEntry.createdAt));
 }
@@ -136,6 +140,33 @@ async function assertTaskOf(tx: Tx, projectId: string, taskId: string) {
   }
 }
 
+/**
+ * Decisão do Igor (07/12/2026): no Scrum, horas só em item da sprint em
+ * andamento (A fazer, Em andamento ou Feito), do mesmo projeto.
+ */
+async function assertBacklogItemOf(tx: Tx, projectId: string, itemId: string) {
+  const r = await tx.execute<{ sprint_state: string | null } & Record<string, unknown>>(
+    sql`select s.state::text as sprint_state from backlog_item i
+        join agile_scope a on a.id = i.agile_scope_id
+        left join sprint s on s.id = i.sprint_id
+        where i.id = ${itemId} and a.project_id = ${projectId} and i.archived_at is null`,
+  );
+  const it = r.rows[0];
+  if (!it) {
+    throw new RuleError(422, "VALIDATION", "O item não é deste projeto.", ["Item do backlog do projeto do apontamento"]);
+  }
+  if (it.sprint_state !== "active") {
+    throw new RuleError(422, "VALIDATION", "No Scrum, horas só em item da sprint em andamento.", ["Item da sprint em andamento"]);
+  }
+}
+
+/** Exatamente um alvo (§13): tarefa ou item de backlog. */
+function oneTarget(taskId: string | undefined, backlogItemId: string | undefined) {
+  if ((taskId ? 1 : 0) + (backlogItemId ? 1 : 0) !== 1) {
+    throw new RuleError(422, "VALIDATION", "O apontamento tem exatamente um alvo.", ["Uma tarefa ou um item do backlog"]);
+  }
+}
+
 /** TRD-17: apontar horas é atualização da tarefa. */
 async function touchTask(tx: Tx, taskId: string) {
   await tx.execute(
@@ -150,22 +181,25 @@ export function createTimeEntry(db: Db, auth: AuthCtx, body: unknown) {
   assertNotViewer(auth);
   const input = timeEntryInputSchema.parse(body);
   if (input.personId && input.personId !== auth.personId) throw ownOnly();
+  oneTarget(input.taskId, input.backlogItemId);
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertMember(tx, auth, input.projectId);
-    await assertTaskOf(tx, input.projectId, input.taskId);
+    if (input.taskId) await assertTaskOf(tx, input.projectId, input.taskId);
+    else await assertBacklogItemOf(tx, input.projectId, input.backlogItemId!);
     const rate = await resolveRate(tx, auth.personId, input.workDate);
     const [r] = await tx
       .insert(timeEntry)
       .values({
         projectId: input.projectId,
-        taskId: input.taskId,
+        taskId: input.taskId ?? null,
+        backlogItemId: input.backlogItemId ?? null,
         personId: auth.personId,
         workDate: input.workDate,
         description: input.description ?? null,
         ...priced(input.hours, rate),
       })
       .returning({ id: timeEntry.id });
-    await touchTask(tx, input.taskId);
+    if (input.taskId) await touchTask(tx, input.taskId);
     return present(auth, await getOne(tx, r!.id));
   });
 }
@@ -181,10 +215,15 @@ export function updateTimeEntry(db: Db, auth: AuthCtx, id: string, input: TimeEn
     if (cur.personId !== auth.personId) throw ownOnly();
     await assertProjectActive(tx, cur.projectId!);
     const row: Record<string, unknown> = {};
+    if (input.taskId !== undefined && input.backlogItemId !== undefined) oneTarget(input.taskId, input.backlogItemId);
     if (input.taskId !== undefined && input.taskId !== cur.taskId) {
       await assertTaskOf(tx, cur.projectId!, input.taskId);
-      row.taskId = input.taskId;
+      Object.assign(row, { taskId: input.taskId, backlogItemId: null });
       await touchTask(tx, input.taskId);
+    }
+    if (input.backlogItemId !== undefined && input.backlogItemId !== cur.backlogItemId) {
+      await assertBacklogItemOf(tx, cur.projectId!, input.backlogItemId);
+      Object.assign(row, { backlogItemId: input.backlogItemId, taskId: null });
     }
     if (input.description !== undefined) row.description = input.description ?? null;
     const dateChanged = input.workDate !== undefined && input.workDate !== cur.workDate;

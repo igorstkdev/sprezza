@@ -1,7 +1,11 @@
 import { z } from "zod";
 import {
   ABSENCE_REASONS,
+  BACKLOG_ITEM_KINDS,
   DENSITIES,
+  ESTIMATION_MODES,
+  SPRINT_LENGTH_MAX_DAYS,
+  SPRINT_LENGTH_MIN_DAYS,
   EXPENSE_CATEGORIES,
   ISSUE_KINDS,
   ISSUE_PRIORITIES,
@@ -96,8 +100,9 @@ export type MemberUpdate = z.infer<typeof memberUpdateSchema>;
 /** Apontamento de horas. personId é opcional e, se vier, tem de ser o próprio. */
 export const timeEntryInputSchema = z.object({
   projectId: z.string().uuid(),
-  /** Fatia 3: exatamente um alvo. Por ora só tarefa (item de backlog e cartão vêm nas fatias 6 e 11). */
-  taskId: z.string().uuid(),
+  /** Exatamente um alvo: tarefa (fatia 3) ou item de backlog (fatia 6); cartão na fatia 11. */
+  taskId: z.string().uuid().optional(),
+  backlogItemId: z.string().uuid().optional(),
   personId: z.string().uuid().optional(),
   workDate: isoDate,
   hours: z.number().positive(),
@@ -106,6 +111,7 @@ export const timeEntryInputSchema = z.object({
 export type TimeEntryInput = z.infer<typeof timeEntryInputSchema>;
 export const timeEntryUpdateSchema = z.object({
   taskId: z.string().uuid().optional(),
+  backlogItemId: z.string().uuid().optional(),
   workDate: isoDate.optional(),
   hours: z.number().positive().optional(),
   description: z.string().trim().nullish(),
@@ -173,6 +179,13 @@ export const projectInputSchema = z.object({
   description: z.string().trim().nullish(),
   startDate: isoDate.nullish(),
   endDate: isoDate.nullish(),
+  /** Scrum (fatia 6): PO e SM obrigatórios, uma pessoa em cada (SCR-01). */
+  productOwnerPersonId: z.string().uuid().nullish(),
+  scrumMasterPersonId: z.string().uuid().nullish(),
+  developerPersonIds: z.array(z.string().uuid()).max(100).default([]),
+  sprintLengthDays: z.number().int().min(SPRINT_LENGTH_MIN_DAYS).max(SPRINT_LENGTH_MAX_DAYS).default(14),
+  estimation: z.enum(ESTIMATION_MODES).default("points"),
+  pointsSequence: z.array(z.number().positive()).min(2).max(20).optional(),
 });
 export type ProjectInput = z.infer<typeof projectInputSchema>;
 
@@ -491,6 +504,9 @@ export const issueInputSchema = z.object({
   category: text,
   riskId: z.string().uuid().nullish(),
   taskId: z.string().uuid().nullish(),
+  /** Scrum (fatia 6): impedimento da sprint e item afetado. */
+  sprintId: z.string().uuid().nullish(),
+  backlogItemId: z.string().uuid().nullish(),
   /** Obrigatório quando status = transferred. */
   transferredTo: text,
 });
@@ -518,3 +534,87 @@ export const closureTermInputSchema = z.object({
   resultsVsObjectives: text,
 });
 export type ClosureTermInput = z.infer<typeof closureTermInputSchema>;
+
+// ---------- Scrum (fatia 6) ----------
+
+/** Troca de PO ou SM (decisão do Igor, 07/12/2026): só o PMO, com motivo. */
+export const scrumRolesSchema = z.object({
+  productOwnerPersonId: z.string().uuid().optional(),
+  scrumMasterPersonId: z.string().uuid().optional(),
+  reason: z.string().default(""),
+});
+export type ScrumRolesInput = z.infer<typeof scrumRolesSchema>;
+
+/** Práticas opcionais do projeto (§3.6), editadas pelo PO, SM ou PMO. */
+export const scrumPracticesSchema = z.object({
+  sprintLengthDays: z.number().int().min(SPRINT_LENGTH_MIN_DAYS).max(SPRINT_LENGTH_MAX_DAYS).optional(),
+  estimation: z.enum(ESTIMATION_MODES).optional(),
+  pointsSequence: z.array(z.number().positive()).min(2).max(20).optional(),
+});
+export type ScrumPracticesInput = z.infer<typeof scrumPracticesSchema>;
+
+export const productGoalInputSchema = z.object({ text: z.string().trim().min(1) });
+export const productGoalCloseSchema = z.object({ outcome: z.enum(["achieved", "abandoned"]) });
+
+/** Nova versão da DoD: lista de critérios (o servidor dá os ids). */
+export const dodInputSchema = z.object({
+  criteria: z.array(z.string().trim().min(1)).min(1).max(50),
+});
+export type DodInput = z.infer<typeof dodInputSchema>;
+
+export const backlogItemInputSchema = z.object({
+  title: z.string().trim().min(1),
+  kind: z.enum(BACKLOG_ITEM_KINDS).default("story"),
+  description: text,
+  acceptanceCriteria: text,
+  estimate: z.number().positive().nullish(),
+  parentId: z.string().uuid().nullish(),
+  /** SCR-19: defeito de item Feito vira item novo vinculado. */
+  defectOfItemId: z.string().uuid().nullish(),
+});
+export type BacklogItemInput = z.infer<typeof backlogItemInputSchema>;
+export const backlogItemUpdateSchema = backlogItemInputSchema.omit({ defectOfItemId: true }).partial();
+export type BacklogItemUpdate = z.infer<typeof backlogItemUpdateSchema>;
+export const backlogMoveSchema = z.object({ afterItemId: z.string().uuid().nullable() });
+/** Critérios da DoD marcados no item (ids da versão vigente). */
+export const dodChecksSchema = z.object({ checked: z.array(z.string()).max(50) });
+/** Movimento dentro da sprint (§3.4): A fazer ↔ Em andamento; Feito tem rota própria. */
+export const itemWorkStatusSchema = z.object({ status: z.enum(["todo", "in_progress"]) });
+
+export const sprintPlanningSchema = z.object({
+  goal: text,
+  plan: text,
+  startDate: isoDate.optional(),
+  endDate: isoDate.optional(),
+});
+export type SprintPlanningInput = z.infer<typeof sprintPlanningSchema>;
+export const sprintAddItemSchema = z.object({
+  backlogItemId: z.string().uuid(),
+  /** SCR-08: obrigatório durante a execução; só o PO registra. */
+  renegotiationNote: text,
+});
+export const sprintEventInputSchema = z.object({
+  heldOn: isoDate,
+  durationMinutes: z.number().int().positive().max(24 * 60),
+  notes: text,
+});
+export type SprintEventInput = z.infer<typeof sprintEventInputSchema>;
+export const reviewInputSchema = sprintEventInputSchema.extend({
+  presentedItemIds: z.array(z.string().uuid()).max(200).default([]),
+  feedback: text,
+  backlogAdjustments: text,
+});
+export type ReviewInput = z.infer<typeof reviewInputSchema>;
+export const retroInputSchema = sprintEventInputSchema.extend({
+  wentWell: text,
+  toImprove: text,
+  actions: z
+    .array(z.object({ description: z.string().trim().min(1), ownerPersonId: z.string().uuid().nullish() }))
+    .max(30)
+    .default([]),
+});
+export type RetroInput = z.infer<typeof retroInputSchema>;
+export const sprintCancelSchema = z.object({ reason: z.string().default("") });
+/** SCR-17: liga a ação da Retro a um item do backlog. */
+export const retroActionLinkSchema = z.object({ backlogItemId: z.string().uuid().nullable() });
+export const retroActionStatusSchema = z.object({ status: z.enum(["open", "done"]) });
