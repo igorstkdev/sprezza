@@ -268,8 +268,6 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - HIB-04: alerta por sprint (`entity_type = sprint`), dono = Gerente do projeto; avalia sprints iniciadas (inclusive encerradas) contra o término do bloco na baseline de maior versão.
 - Time do pacote: pessoas precisam ser membros do projeto (qualquer papel); PO ≠ SM e nenhum dos dois é Developer (SCR-01). O PO/SM do pacote não vira linha em `project_member`.
 - O PMO trocando PO/SM depois da 1ª sprint grava `method_action` com o motivo.
-- Entrega aceita ou cancelada deixa o pacote ágil dela somente leitura (backlog, sprints, DoD): extensão da decisão "aceite é final" de 07/12. Confirmar com o Igor.
-- Quem está no time de um pacote ágil não é arquivado do projeto pela tela de Membros enquanto não sair do time. Confirmar com o Igor.
 
 ## Decisões tomadas durante a construção
 
@@ -368,6 +366,8 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 08/12/2026 | HIB-01 depois do G2: operação de CR `set_execution_mode`. Preditivo→ágil só se nenhuma tarefa do pacote teve avanço ou horas (tarefas canceladas, nasce a tarefa-bloco com duração/horas/custo da CR); ágil→preditivo só se o pacote nunca iniciou sprint; gera baseline vN+1 |
 | 08/12/2026 | HIB-04: término da sprint × término planejado da tarefa-bloco na baseline vigente; alerta ao iniciar a sprint, reavaliado a cada CR aprovada; atalho abre CR nova apontando o pacote |
 | 08/12/2026 | PMO e Gerente marcam o pacote como ágil e definem PO, SM e Developers até a primeira sprint; depois, trocar PO/SM só o PMO (motivo ≥ 15, auditado); Developers seguem com PMO e Gerente |
+| 08/12/2026 | Entrega aceita ou cancelada deixa o pacote ágil dela somente leitura: backlog, sprints e DoD recusam escrita (teste "HIB-05 aceite é final") |
+| 08/12/2026 | Quem está no time de um pacote ágil não é arquivado do projeto pela tela de Membros enquanto não sair do time do pacote (teste "Membros: quem está no time do pacote") |
 | 08/12/2026 | Horas no pacote ágil só em item da sprint em andamento do pacote; a tarefa-bloco não recebe apontamento nem avanço digitado; o custo entra no AC do projeto |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
