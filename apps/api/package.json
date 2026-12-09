@@ -13,6 +13,7 @@
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.9",
     "@sprezza/shared": "workspace:*",
     "argon2": "^0.45.2",
     "drizzle-orm": "^0.45.4",

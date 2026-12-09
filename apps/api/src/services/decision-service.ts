@@ -30,6 +30,16 @@ export interface DecisionDto {
   changeRequestCode: string | null;
   /** FER-04: gerada pela CR (somente leitura). */
   fromChangeRequest: boolean;
+  /** Fatia 8b: gate em que a decisão foi tomada. */
+  gateId: string | null;
+  gateCode: string | null;
+}
+
+/** O gate precisa ser do mesmo projeto. */
+async function assertGate(tx: Tx, projectId: string, gateId: string | null | undefined): Promise<void> {
+  if (!gateId) return;
+  const g = await tx.execute(sql`select 1 from gate where id = ${gateId} and project_id = ${projectId}`);
+  if (!g.rows.length) throw new RuleError(422, "VALIDATION", "Gate inválido.", ["Gate do projeto"]);
 }
 
 async function selectDecisions(tx: Tx, projectId: string, id?: string): Promise<DecisionDto[]> {
@@ -37,8 +47,10 @@ async function selectDecisions(tx: Tx, projectId: string, id?: string): Promise<
     sql`select d.id, d.code, d.title, d.context, d.options, d.decision, d.rationale,
           d.decided_by as "decidedByPersonId", pe.name as "decidedByName", d.decided_on::text as "decidedOn", d.impact,
           d.change_request_id as "changeRequestId", c.code as "changeRequestCode",
-          d.change_request_id is not null as "fromChangeRequest"
+          d.change_request_id is not null as "fromChangeRequest",
+          d.gate_id as "gateId", g.gate::text as "gateCode"
         from decision d
+        left join gate g on g.id = d.gate_id
         left join person pe on pe.id = d.decided_by
         left join change_request c on c.id = d.change_request_id
         where d.project_id = ${projectId} and d.archived_at is null ${id ? sql`and d.id = ${id}` : sql``}
@@ -58,12 +70,13 @@ export function createDecision(db: Db, auth: AuthCtx, projectId: string, input: 
   return withTx(db, dbCtx(auth), async (tx) => {
     await governanceEditor(tx, auth, projectId, "decisões");
     await assertPerson(tx, input.decidedByPersonId);
+    await assertGate(tx, projectId, input.gateId);
     const code = await nextProjectCode(tx, "decision", projectId, "DEC");
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into decision (project_id, code, title, context, options, decision, rationale, decided_by, decided_on, impact)
+      sql`insert into decision (project_id, code, title, context, options, decision, rationale, decided_by, decided_on, impact, gate_id)
           values (${projectId}, ${code}, ${input.title}, ${input.context ?? null}, ${JSON.stringify(input.options)}::jsonb,
                   ${input.decision}, ${input.rationale ?? null}, ${input.decidedByPersonId ?? null}, ${input.decidedOn},
-                  ${input.impact ?? null})
+                  ${input.impact ?? null}, ${input.gateId ?? null})
           returning id`,
     );
     return (await selectDecisions(tx, projectId, r.rows[0]!.id))[0]!;
@@ -87,9 +100,11 @@ export function updateDecision(db: Db, auth: AuthCtx, projectId: string, id: str
     await governanceEditor(tx, auth, projectId, "decisões");
     await manualDecision(tx, projectId, id);
     if (input.decidedByPersonId !== undefined) await assertPerson(tx, input.decidedByPersonId);
+    if (input.gateId !== undefined) await assertGate(tx, projectId, input.gateId);
     const cols: [Exclude<keyof DecisionUpdate, "options">, string][] = [
       ["title", "title"], ["context", "context"], ["decision", "decision"], ["rationale", "rationale"],
       ["decidedByPersonId", "decided_by"], ["decidedOn", "decided_on"], ["impact", "impact"],
+      ["gateId", "gate_id"],
     ];
     const set = cols
       .filter(([k]) => input[k] !== undefined)

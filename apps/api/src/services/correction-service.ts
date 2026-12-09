@@ -46,6 +46,11 @@ export const CORRECTABLE: Record<string, Correctable> = {
     data: ["organization", "interest", "influence", "engagement_strategy"],
     state: ["project_id", "person_id", "external_name"],
   },
+  // Fatia 8b: só metadados do documento; a versão (FER-05) e o vínculo não mudam por correção.
+  document: {
+    data: ["title", "folder"],
+    state: ["project_id", "current_version", "linked_type", "linked_id"],
+  },
 };
 
 /** Colunas jsonb corrigíveis. */

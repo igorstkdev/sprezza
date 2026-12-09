@@ -2,13 +2,14 @@ import { useState } from "react";
 import type { ProjectType } from "@sprezza/shared";
 import { t } from "../../i18n/pt-BR";
 import { DecisionsTab } from "./DecisionsTab";
+import { DocumentsTab } from "./DocumentsTab";
 import { IssuesTab } from "./IssuesTab";
 import { LessonsTab } from "./LessonsTab";
 import { RisksTab } from "./RisksTab";
 import { StakeholdersTab } from "./StakeholdersTab";
 
-type Sub = "risks" | "issues" | "decisions" | "stakeholders" | "lessons";
-const SUBS: Sub[] = ["risks", "issues", "decisions", "stakeholders", "lessons"];
+type Sub = "risks" | "issues" | "decisions" | "documents" | "stakeholders" | "lessons";
+const SUBS: Sub[] = ["risks", "issues", "decisions", "documents", "stakeholders", "lessons"];
 
 /** Aba Governança (todos os tipos de projeto): Riscos · Issues · Decisões · Partes interessadas · Lições. */
 export function GovernanceTab({ projectId, projectType }: { projectId: string; projectType: ProjectType }) {
@@ -43,6 +44,7 @@ export function GovernanceTab({ projectId, projectType }: { projectId: string; p
         {sub === "risks" && <RisksTab projectId={projectId} projectType={projectType} />}
         {sub === "issues" && <IssuesTab projectId={projectId} projectType={projectType} />}
         {sub === "decisions" && <DecisionsTab projectId={projectId} />}
+        {sub === "documents" && <DocumentsTab projectId={projectId} projectType={projectType} />}
         {sub === "stakeholders" && <StakeholdersTab projectId={projectId} />}
         {sub === "lessons" && <LessonsTab projectId={projectId} />}
       </div>

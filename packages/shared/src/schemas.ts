@@ -22,6 +22,9 @@ import {
   TASK_STATUSES,
   THEMES,
   WBS_KINDS,
+  CANVAS_TEXT_BLOCKS,
+  DOCUMENT_LINK_TYPES,
+  GATE_CODES,
 } from "./enums.js";
 import { PASSWORD_MIN_LENGTH, CORRECTION_REASON_MIN } from "./rules.js";
 
@@ -512,6 +515,8 @@ export const expenseInputSchema = z.object({
   category: z.enum(EXPENSE_CATEGORIES),
   description: z.string().trim().min(1),
   wbsNodeId: z.string().uuid().nullish(),
+  /** Fatia 8b: documento do projeto como comprovante. */
+  documentId: z.string().uuid().nullish(),
 });
 export type ExpenseInput = z.infer<typeof expenseInputSchema>;
 // ---------- Tradicional II (fatia 5b) ----------
@@ -678,6 +683,8 @@ export const decisionInputSchema = z.object({
   decidedByPersonId: z.string().uuid().nullish(),
   decidedOn: isoDate,
   impact: text,
+  /** Fatia 8b: decisão tomada num gate do projeto. */
+  gateId: z.string().uuid().nullish(),
 });
 export type DecisionInput = z.infer<typeof decisionInputSchema>;
 export const decisionUpdateSchema = decisionInputSchema.omit({ options: true }).extend({ options: z.array(z.string().trim().min(1)).max(20) }).partial();
@@ -720,3 +727,35 @@ export type IshikawaUpdate = z.infer<typeof ishikawaUpdateSchema>;
 
 export const gutInputSchema = z.object({ gravity: level, urgency: level, trend: level });
 export type GutInput = z.infer<typeof gutInputSchema>;
+
+// ---------- Ferramentas de gestão II (fatia 8b) ----------
+
+/** Campos de texto do upload de documento (multipart). */
+export const documentCreateSchema = z.object({
+  title: z.string().trim().min(1),
+  folder: z.string().trim().max(200).default(""),
+  linkedType: z.enum(DOCUMENT_LINK_TYPES).nullish(),
+  linkedId: z.string().uuid().nullish(),
+});
+export type DocumentCreate = z.infer<typeof documentCreateSchema>;
+export const documentUpdateSchema = z.object({
+  title: z.string().trim().min(1).optional(),
+  folder: z.string().trim().max(200).optional(),
+  linkedType: z.enum(DOCUMENT_LINK_TYPES).nullable().optional(),
+  linkedId: z.string().uuid().nullable().optional(),
+});
+export type DocumentUpdate = z.infer<typeof documentUpdateSchema>;
+
+export const gateCodeSchema = z.enum(GATE_CODES);
+export const gateEvidenceSchema = z.object({ documentIds: z.array(z.string().uuid()).min(1).max(50) });
+
+/** Project Model Canvas: 12 blocos de texto, Linha do tempo (marcos) e valor estimado dos Custos. */
+const canvasText = z.string().trim().max(4000).nullish();
+export const canvasBlocksSchema = z
+  .object(Object.fromEntries(CANVAS_TEXT_BLOCKS.map((k) => [k, canvasText])) as Record<(typeof CANVAS_TEXT_BLOCKS)[number], typeof canvasText>)
+  .extend({
+    timeline: z.array(charterMilestoneSchema).max(50).nullish(),
+    costEstimate: z.number().nonnegative().nullable().optional(),
+  })
+  .strict();
+export type CanvasBlocks = z.infer<typeof canvasBlocksSchema>;

@@ -1,4 +1,5 @@
 // Visibilidade de projetos (USR-05) e criação (Simples na fatia 3, Tradicional na fatia 4).
+import { ensureGates } from "./gate-service.js";
 import { sql, type SQL } from "drizzle-orm";
 import type { HealthLevel, ProjectInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
@@ -231,6 +232,7 @@ function createTraditional(db: Db, auth: AuthCtx, input: ProjectInput) {
     const id = r.rows[0]!.id;
     await addRequiredRoles(tx, id, input.sponsorPersonId!, manager!);
     await tx.execute(sql`insert into charter (project_id) values (${id})`);
+    await ensureGates(tx, id);
     return insertedSummary(tx, id);
   });
 }

@@ -10,12 +10,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Envio multipart (arquivos). Sem content-type: o navegador define o boundary. */
+export function apiUpload<T>(method: string, url: string, form: FormData): Promise<T> {
+  return api<T>(method, url, form);
+}
+
 export async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   const res = await fetch(url, {
     method,
     credentials: "include",
-    headers: body === undefined ? {} : { "content-type": "application/json" },
-    body: body === undefined ? null : JSON.stringify(body),
+    headers: body === undefined || isForm ? {} : { "content-type": "application/json" },
+    body: body === undefined ? null : isForm ? body : JSON.stringify(body),
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));

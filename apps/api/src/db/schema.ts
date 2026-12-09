@@ -30,6 +30,9 @@ import {
   BACKLOG_ITEM_KINDS,
   BACKLOG_ITEM_STATUSES,
   GUT_ENTITIES,
+  DOCUMENT_LINK_TYPES,
+  GATE_CODES,
+  GATE_STATUSES,
   ISHIKAWA_STATUSES,
   PRODUCT_GOAL_STATUSES,
   RETRO_ACTION_STATUSES,
@@ -746,7 +749,7 @@ export const expense = pgTable(
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
     category: expenseCategoryEnum("category").notNull(),
     description: text("description").notNull(),
-    documentId: uuid("document_id"),
+    documentId: uuid("document_id").references((): AnyPgColumn => document.id),
   },
   (t) => [check("expense_amount_positive", sql`${t.amount} > 0`), index("expense_project_idx").on(t.projectId, t.spentOn)],
 );
@@ -1141,8 +1144,7 @@ export const decision = pgTable(
     decidedOn: date("decided_on").notNull(),
     impact: text("impact"),
     changeRequestId: uuid("change_request_id").references(() => changeRequest.id),
-    /** Tabela gate na fatia 8b; sem FK por ora. */
-    gateId: uuid("gate_id"),
+    gateId: uuid("gate_id").references((): AnyPgColumn => gate.id),
   },
   (t) => [
     uniqueIndex("decision_project_code_uq").on(t.projectId, t.code),
@@ -1229,4 +1231,89 @@ export const gutScore = pgTable(
     check("gut_urgency_range", sql`${t.urgency} between 1 and 5`),
     check("gut_trend_range", sql`${t.trend} between 1 and 5`),
   ],
+);
+
+// ---------- Ferramentas de gestão II (fatia 8b) ----------
+
+export const documentLinkTypeEnum = pgEnum("document_link_type", DOCUMENT_LINK_TYPES);
+export const gateCodeEnum = pgEnum("gate_code", GATE_CODES);
+export const gateStatusEnum = pgEnum("gate_status", GATE_STATUSES);
+
+/** Documento (§7.1): um documento, várias versões. */
+export const document = pgTable(
+  "document",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    folder: text("folder").notNull().default(""),
+    title: text("title").notNull(),
+    currentVersion: integer("current_version").notNull().default(1),
+    linkedType: documentLinkTypeEnum("linked_type"),
+    linkedId: uuid("linked_id"),
+  },
+  (t) => [
+    index("document_project_idx").on(t.projectId, t.folder),
+    check("document_link_pair", sql`(${t.linkedType} IS NULL) = (${t.linkedId} IS NULL)`),
+    check("document_version_positive", sql`${t.currentVersion} >= 1`),
+  ],
+);
+
+/** Versão de documento: nunca sobrescreve (FER-05); arquivo em disco, metadados aqui. */
+export const documentVersion = pgTable(
+  "document_version",
+  {
+    ...standard(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => document.id),
+    version: integer("version").notNull(),
+    filePath: text("file_path").notNull(),
+    fileName: text("file_name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => appUser.id),
+    uploadedAt: tstz("uploaded_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_version_uq").on(t.documentId, t.version),
+    check("document_version_size", sql`${t.sizeBytes} between 0 and 52428800`),
+  ],
+);
+
+/** Gate do Tradicional/Híbrido (§4.1): único por projeto, só avança. */
+export const gate = pgTable(
+  "gate",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    gate: gateCodeEnum("gate").notNull(),
+    status: gateStatusEnum("status").notNull().default("pending"),
+    approvedBy: uuid("approved_by").references(() => appUser.id),
+    approvedAt: tstz("approved_at"),
+    evidenceDocumentIds: uuid("evidence_document_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  },
+  (t) => [
+    uniqueIndex("gate_project_uq").on(t.projectId, t.gate),
+    check("gate_approved_at", sql`(${t.status}::text = 'approved') = (${t.approvedAt} IS NOT NULL)`),
+  ],
+);
+
+/** Project Model Canvas (§7.3): gera o rascunho do TAP. */
+export const projectCanvas = pgTable(
+  "project_canvas",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    blocks: jsonb("blocks").notNull().default({}),
+  },
+  (t) => [uniqueIndex("project_canvas_project_uq").on(t.projectId)],
 );

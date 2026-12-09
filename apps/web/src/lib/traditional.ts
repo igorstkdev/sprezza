@@ -282,6 +282,8 @@ export interface Expense {
   description: string;
   wbsNodeId: string | null;
   wbsCode: string | null;
+  documentId: string | null;
+  documentVersion: number | null;
 }
 
 // ---------- Híbrido (fatia 7) ----------
@@ -360,7 +362,7 @@ export function useRefreshTrad(id: string) {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
-    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure", "packages", "decisions", "stakeholders", "ishikawa", "lesson-suggestions"]) {
+    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure", "packages", "decisions", "stakeholders", "ishikawa", "lesson-suggestions", "gates", "documents"]) {
       void qc.invalidateQueries({ queryKey: [k, id] });
     }
     void qc.invalidateQueries({ queryKey: ["alerts"] });

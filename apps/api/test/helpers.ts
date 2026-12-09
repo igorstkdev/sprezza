@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import pg from "pg";
 import { inject, afterAll } from "vitest";
 import type { GlobalRole } from "@sprezza/shared";
@@ -10,9 +12,11 @@ export const PASSWORD = "senha-de-teste-123";
 export async function setupSuite() {
   const owner = new pg.Pool({ connectionString: inject("dbOwnerUrl") });
   const appRole = new pg.Pool({ connectionString: inject("dbAppUrl") });
-  const app = await buildApp({ databaseUrl: inject("dbAppUrl"), cookieSecure: false, logger: false });
+  const filesDir = join("test-files", randomUUID());
+  const app = await buildApp({ databaseUrl: inject("dbAppUrl"), cookieSecure: false, logger: false, filesDir });
   afterAll(async () => {
     await app.close();
+    await rm(filesDir, { recursive: true, force: true });
     await owner.end();
     await appRole.end();
   });

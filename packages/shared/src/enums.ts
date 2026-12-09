@@ -272,3 +272,21 @@ export type IshikawaStatus = (typeof ISHIKAWA_STATUSES)[number];
 /** Entidades com matriz GUT nesta fatia (cartão do Quadro Operacional na fatia 11). */
 export const GUT_ENTITIES = ["risk", "issue"] as const;
 export type GutEntity = (typeof GUT_ENTITIES)[number];
+
+// ---------- Ferramentas de gestão II (fatia 8b) ----------
+
+/** Vínculo de documento (§7.1): entrega, gate, decisão, risco; despesa (anexo, pendência da 5a). */
+export const DOCUMENT_LINK_TYPES = ["deliverable", "gate", "decision", "risk", "expense"] as const;
+export type DocumentLinkType = (typeof DOCUMENT_LINK_TYPES)[number];
+/** Anexos: até 50 MB por arquivo (§13). */
+export const DOCUMENT_MAX_BYTES = 50 * 1024 * 1024;
+export const GATE_CODES = ["g1", "g2", "g3", "g4"] as const;
+export type GateCode = (typeof GATE_CODES)[number];
+export const GATE_STATUSES = ["pending", "approved"] as const;
+export type GateStatus = (typeof GATE_STATUSES)[number];
+/** Project Model Canvas (§7.3): 13 blocos clássicos (decisão do Igor, 08/12/2026). */
+export const CANVAS_TEXT_BLOCKS = [
+  "justifications", "smartObjective", "benefits", "product", "requirements", "stakeholders",
+  "team", "assumptions", "deliverableGroups", "constraints", "risks", "costs",
+] as const;
+export type CanvasTextBlock = (typeof CANVAS_TEXT_BLOCKS)[number];

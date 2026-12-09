@@ -3,6 +3,8 @@ import { PROJECT_PHASE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sp
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { Stepper } from "../components/Stepper";
 import { CharterTab } from "../components/trad/CharterTab";
+import { CanvasTab } from "../components/trad/CanvasTab";
+import { GatesPanel } from "../components/trad/GatesPanel";
 import { WbsTab } from "../components/trad/WbsTab";
 import { ScheduleTab } from "../components/trad/ScheduleTab";
 import { TradGantt } from "../components/trad/TradGantt";
@@ -23,8 +25,8 @@ import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } f
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "charter" | "wbs" | "schedule" | "gantt" | "packages" | "governance" | "raci" | "baseline" | "evm" | "closure" | "members" | "hours";
-const ALL_TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "packages", "governance", "raci", "baseline", "evm", "closure", "members", "hours"];
+type Tab = "canvas" | "charter" | "wbs" | "schedule" | "gantt" | "packages" | "governance" | "raci" | "baseline" | "evm" | "closure" | "members" | "hours";
+const ALL_TABS: Tab[] = ["canvas", "charter", "wbs", "schedule", "gantt", "packages", "governance", "raci", "baseline", "evm", "closure", "members", "hours"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
 const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing", closing: "closed" };
 
@@ -113,6 +115,7 @@ export function TraditionalProject({ projectId, hybrid = false }: { projectId: s
           {advanceError && <BlockedPanel error={advanceError} />}
         </div>
       )}
+      {p && <GatesPanel projectId={projectId} />}
       <div role="tablist" aria-label={t.trad.tabsLabel} className="flex gap-1 border-b border-border">
         {TABS.map((k, i) => (
           <button
@@ -138,6 +141,7 @@ export function TraditionalProject({ projectId, hybrid = false }: { projectId: s
         ))}
       </div>
       <div role="tabpanel" id={`tpanel-${tab}`} aria-labelledby={`ttab-${tab}`} className="flex flex-col gap-6">
+        {tab === "canvas" && <CanvasTab projectId={projectId} />}
         {tab === "charter" && <CharterTab projectId={projectId} />}
         {tab === "wbs" && <WbsTab projectId={projectId} phase={phase} hybrid={hybrid} />}
         {tab === "schedule" && <ScheduleTab projectId={projectId} phase={phase} onOpenBaseline={() => setTab("baseline")} />}

@@ -25,6 +25,8 @@ import { RuleError } from "../lib/errors.js";
 import { rankAfter } from "../lib/rank.js";
 import { countWorkdays } from "../lib/workdays.js";
 import { evaluateOverload } from "./allocation-service.js";
+import { fillCharterFromCanvas } from "./canvas-service.js";
+import { ensureGates } from "./gate-service.js";
 import {
   addRequiredRoles,
   assertActivePerson,
@@ -137,12 +139,18 @@ export async function promoteToTraditional(db: Db, auth: AuthCtx, projectId: str
       );
     }
 
-    // 5. TAP pré-preenchido, em rascunho.
+    // 5. TAP pré-preenchido, em rascunho: primeiro o Canvas do Simples (fatia 8b, só
+    //    campos vazios), depois o que o Simples já tinha; e os quatro gates pendentes.
+    await fillCharterFromCanvas(tx, projectId);
+    await ensureGates(tx, projectId);
     await tx.execute(
       sql`insert into charter (project_id, objective, macro_scope, estimated_budget)
           values (${projectId}, ${proj.objectives ?? proj.description ?? null},
                   ${groups.length ? `Entregas: ${groups.join("; ")}` : null}, ${proj.budget ?? null})
-          on conflict (project_id) do nothing`,
+          on conflict (project_id) do update set
+            objective = coalesce(charter.objective, excluded.objective),
+            macro_scope = coalesce(charter.macro_scope, excluded.macro_scope),
+            estimated_budget = coalesce(charter.estimated_budget, excluded.estimated_budget)`,
     );
 
     // 6. Regras do Simples deixam de valer.

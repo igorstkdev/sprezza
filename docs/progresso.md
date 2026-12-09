@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **8b — Ferramentas de gestão II** (documentos com versões/FER-05, tabela `gate` com evidência, anexo de despesa, Project Model Canvas), ainda não iniciada
-- Última sessão: 08/12/2026 — fatia 8a (Ferramentas de gestão I) concluída, revisada pelo spec-reviewer e com os achados corrigidos
+- Próxima fatia: **9 — Saúde, alertas, painel do PMO**, ainda não iniciada
+- Última sessão: 08/12/2026 — fatia 8b (Ferramentas de gestão II) concluída, revisada pelo spec-reviewer e com os achados corrigidos; fatia 8 completa
 
 ## Fatias
 
@@ -20,7 +20,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 6 | Scrum | Concluída | SCR-01 a 21 · USR-06 (PO/SM) | 207 testes (+ 1 `test.todo`) + e2e `slice6.spec.ts` (27 fluxos no total). Ver pendências e perguntas da fatia 6 |
 | 7 | Híbrido | Concluída | HIB-01 a 06 | 233 testes (+ 1 `test.todo`; 26 do Híbrido) + e2e `slice7.spec.ts` (30 fluxos no total). Ver pendências da fatia 7 |
 | 8a | Ferramentas de gestão I (registros, Ishikawa, GUT, vínculos) | Concluída | FER-01, 02, 03, 04, 06, 07 | 258 testes (+ 1 `test.todo`; 25 FER) + e2e `slice8.spec.ts` (33 fluxos no total). Ver pendências da fatia 8a |
-| 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Não iniciada | FER-05 | |
+| 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Concluída | FER-05 | 273 testes (+ 1 `test.todo`; 15 novos em `FER.documents.rules.test.ts`) + e2e `slice8b.spec.ts` (35 fluxos no total). Ver pendências da fatia 8b |
 | 9 | Saúde, alertas, painel do PMO | Não iniciada | — | |
 | 10 | Notificações e automações | Não iniciada | — | |
 | 11 | Quadro Operacional | Não iniciada | — | |
@@ -286,6 +286,16 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Testes:** `FER.rules.test.ts` (25 testes) + e2e `slice8.spec.ts` (3 fluxos: risco ocorrido → issue → Ishikawa recusado e fechado → decisão → lição sugerida em projeto parecido). `slice5` e `slice5b` entram nas abas pela Governança.
 - **Revisão do spec-reviewer (08/12/2026):** FER-01, 02, 03, 04, 06 e 07 OK, sem achado alto, sem contorno por outra rota. Corrigido: correção de `decision.options` (jsonb) daria 500; faltavam testes de Leitor, quem é de fora e projeto encerrado em Ishikawa, GUT, issue e lição, e de Ishikawa com issue de outro projeto. Também corrigido no e2e: o aviso de revisão de riscos (TRD-03) aparecia no Simples.
 
+## Fatia 8b — o que foi feito
+
+- **Banco:** `0020` (Drizzle) cria `document`, `document_version` (único por documento e versão; tamanho ≤ 50 MB), `gate` (único por projeto e gate; `evidence_document_ids uuid[]`) e `project_canvas`, os enums `document_link_type`, `gate_code` e `gate_status`, e as FKs `decision.gate_id → gate` e `expense.document_id → document`. A `0021` cria os gates dos Tradicionais/Híbridos existentes conforme a fase (aprovados com `approved_at = updated_at` do projeto e `approved_by` nulo, por falta da data real), aplica `apply_business_table` nas quatro tabelas e cria os triggers `document_version_immutable` (FER-05: UPDATE/DELETE recusados até para o dono) e `gate_forward_only` (aprovado não volta, aprovação não muda, evidência só cresce, gate não é apagado nem arquivado).
+- **Arquivos:** `lib/file-store.ts` grava o upload em temporário calculando o sha256 e move para `<FILES_DIR>/<org>/<sha256>` (padrão `apps/api/data/files`, fora do git; os testes usam `test-files/<uuid>` e apagam no fim). Acima de 50 MB recusa com 422 "Arquivo de até 50 MB". Nova dependência `@fastify/multipart`.
+- **Serviços:** `document-service` (listar, criar, nova versão, editar título/pasta/vínculo, arquivar, download; `PUT` numa versão responde 422 FER-05 "Subir uma nova versão"; vínculo validado no mesmo projeto: entrega, gate, decisão, risco, despesa), `gate-service` (`ensureGates` na criação e na promoção, `approveGate` em cada passo do `advancePhase`, evidência por Gerente e PMO), `canvas-service` (13 blocos, mapa para o TAP, "Gerar rascunho do TAP" só preenche campos vazios, promoção SIM-05 usa o Canvas), despesa com `documentId` e `attachToExpense` (pasta "Despesas"; o segundo comprovante vira v2), decisão com `gateId`, correção de registro de `document` (só título e pasta).
+- **Rotas** em `routes/documents.ts`: `/documents` (+ `/versions`, `/versions/:v/download`, `/archive`), `/gates` (+ `/:gate/evidence`), `/expenses/:id/attachment`, `/canvas` (+ `/generate-charter`).
+- **Web:** sub-aba Documentos na Governança (todos os tipos), painel Gates e aba Canvas no Tradicional/Híbrido, sub-aba Canvas no Simples, coluna Comprovante nas Despesas. Arquivos `components/governance/DocumentsTab.tsx`, `components/trad/GatesPanel.tsx`, `components/trad/CanvasTab.tsx`, `lib/documents.ts`; `apiUpload` em `lib/api.ts`.
+- **Testes:** `FER.documents.rules.test.ts` (15) + e2e `slice8b.spec.ts` (documento v1 → v2 com download da v1; Canvas → rascunho do TAP). O e2e achou um bug: a tela manda `null` nos blocos vazios do Canvas e o servidor recusava; o esquema passou a aceitar `null`.
+- **Revisão do spec-reviewer (08/12/2026):** FER-05 e as decisões da 8b OK, sem contorno grave. Corrigido: documento arquivado deixava de ser baixável (agora baixa, como evidência e comprovante); temporário do upload ficava em disco se o envio caísse no meio; testes de COR de versão, Leitor editando/arquivando e download com id de outro projeto ficaram mais firmes.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -395,6 +405,10 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 08/12/2026 | FER-04: decisões manuais pelos mesmos papéis dos registros; decisão gerada por CR não é editada nem arquivada (só correção do PMO) |
 | 08/12/2026 | FER-07: lições são base da empresa (a sugestão mostra lição de projeto que o usuário não vê); aparecem depois de criar o projeto e num painel da aba Lições; ordem = critérios em comum (tipo, departamento, etiquetas), depois a mais recente |
 | 08/12/2026 | Telas: aba "Governança" em todos os tipos, com sub-abas Riscos, Issues, Decisões, Partes interessadas e Lições |
+| 08/12/2026 | Project Model Canvas com os 13 blocos clássicos. Mapa para o TAP: Justificativas → justificativa; Objetivo SMART → objetivo; Benefícios → critérios de sucesso; Produto + Requisitos + Grupos de entregas → escopo macro; Stakeholders → partes interessadas principais; Premissas → premissas; Restrições → restrições; Linha do tempo → marcos; Custos → orçamento (só o valor). Equipe, Riscos e o texto de Custos ficam só no Canvas |
+| 08/12/2026 | "Gerar rascunho do TAP": só no Tradicional/Híbrido, na Iniciação, com o TAP em rascunho (recusa TRD-01); preenche só campos vazios. No Simples o Canvas é registro e alimenta o TAP na promoção (SIM-05) |
+| 08/12/2026 | Evidência de gate é opcional e nunca bloqueia; pode ser acrescentada também depois do gate aprovado, nunca removida |
+| 08/12/2026 | Documentos: sobem e versionam os mesmos papéis da governança (Leitor nunca; projeto encerrado só leitura); quem vê o projeto baixa qualquer versão; qualquer tipo de arquivo até 50 MB; o documento é arquivado, versões nunca apagadas |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -476,8 +490,13 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 8b:
+  - Pergunta ao Igor: projeto encerrado é somente leitura, então a evidência do G4 (aprovado no mesmo passo que encerra o projeto) só entra por correção de registro. Liberar evidência de gate depois do encerramento?
+  - Correção de registro do documento cobre só título e pasta; o vínculo não muda por correção (não havia como validar o projeto do alvo ali).
+  - "Mesmo projeto" de vínculo, evidência e comprovante é checado só no serviço (no banco: FK simples e RLS por org). Sem teste de RLS entre orgs em `document` e `gate`, nem do backfill da `0021`.
+  - Faltam testes de Canvas no Scrum, no Híbrido e no Simples encerrado, e de "Gerar TAP" recusado por fase; e2e de evidência de gate e de comprovante de despesa; capturas claro/escuro das telas da 8b.
+  - Arquivo órfão em disco quando a transação falha depois de mover o upload (endereçado por conteúdo; sem limpeza).
 - Fatia 8a:
-  - Fatia 8b: documentos com versões (FER-05, até 50 MB em disco no A:), tabela `gate` com `evidence_document_ids` (pendência da 5b), anexo de despesa (pendência da 5a), Project Model Canvas → rascunho do TAP. `decision.gate_id` existe sem FK, à espera da tabela `gate`.
   - A GUT aceita só risco e issue (o cartão do Quadro Operacional entra na fatia 11); aceita também impedimento, que nenhuma tela lista para pontuar.
   - `rejectChangeRequest` não confere projeto ativo (a aprovação confere); na prática o G3 já exige CR decidida antes do Encerramento.
   - O código ISS-nnn do impedimento (`createImpediment`) é gerado sem o lock do projeto usado por `nextProjectCode`; corrida teórica com a criação de issue daria 500 pelo índice único.

@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { Plus } from "lucide-react";
 import { EXPENSE_CATEGORIES, type RuleErrorBody } from "@sprezza/shared";
-import { api } from "../../lib/api";
+import { api, apiUpload } from "../../lib/api";
+import { downloadUrl } from "../../lib/documents";
 import { asRuleError, fmtBRL, fmtDate, todayIso } from "../../lib/format";
 import { useExpenses, useRefreshTrad, useWbs, type Expense } from "../../lib/traditional";
 import { t } from "../../i18n/pt-BR";
@@ -41,6 +42,11 @@ export function ExpensesPanel({ projectId }: { projectId: string }) {
         header: () => <span className="block text-right">{t.trad.expenses.amount}</span>,
         accessorKey: "amount",
         cell: (c) => <span className="num block text-right">{fmtBRL(String(c.getValue()))}</span>,
+      },
+      {
+        header: t.trad.expenses.receipt,
+        id: "receipt",
+        cell: (c) => <ReceiptCell projectId={projectId} expense={c.row.original} onError={setError} onSaved={() => { setError(null); toast(t.trad.expenses.receiptSaved); refresh(); }} />,
       },
       {
         header: () => <span className="sr-only">{t.common.actions}</span>,
@@ -88,6 +94,57 @@ export function ExpensesPanel({ projectId }: { projectId: string }) {
         />
       )}
     </section>
+  );
+}
+
+/** Comprovante da despesa: link da versão anexada e envio de arquivo (a API decide quem pode). */
+function ReceiptCell({ projectId, expense, onError, onSaved }: { projectId: string; expense: Expense; onError: (e: RuleErrorBody) => void; onSaved: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  async function upload(file: File) {
+    setBusy(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      await apiUpload("POST", `/api/projects/${projectId}/expenses/${expense.id}/attachment`, form);
+      onSaved();
+    } catch (err) {
+      onError(asRuleError(err));
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+  const has = expense.documentId != null && expense.documentVersion != null;
+  return (
+    <div className="flex items-center gap-2">
+      {has ? (
+        <a
+          href={downloadUrl(projectId, expense.documentId!, expense.documentVersion!)}
+          download
+          className="num text-accent rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          aria-label={`${t.docs.download}: ${t.trad.expenses.receipt} ${expense.description}`}
+        >
+          v{expense.documentVersion}
+        </a>
+      ) : (
+        <span className="text-text-muted">—</span>
+      )}
+      <input
+        ref={input}
+        type="file"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={`${t.trad.expenses.receipt}: ${expense.description}`}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void upload(f);
+        }}
+      />
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => input.current?.click()} aria-label={`${has ? t.trad.expenses.newReceipt : t.trad.expenses.attachReceipt}: ${expense.description}`}>
+        {has ? t.trad.expenses.newReceipt : t.trad.expenses.attachReceipt}
+      </Button>
+    </div>
   );
 }
 

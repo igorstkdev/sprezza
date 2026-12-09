@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
+import multipart from "@fastify/multipart";
 import { ZodError } from "zod";
 import { sql } from "drizzle-orm";
 import { createDb, type Db } from "./db/client.js";
@@ -8,6 +9,7 @@ import { RuleError } from "./lib/errors.js";
 import { SESSION_COOKIE } from "./lib/session.js";
 import type { AuthCtx } from "./lib/auth-context.js";
 import { createAccessLog, type AccessLog } from "./lib/access-log.js";
+import { FileStore } from "./lib/file-store.js";
 import { resolveSession } from "./services/auth-service.js";
 import { authRoutes } from "./routes/auth.js";
 import { userRoutes } from "./routes/users.js";
@@ -21,6 +23,7 @@ import { traditionalRoutes } from "./routes/traditional.js";
 import { traditionalExecutionRoutes } from "./routes/traditional-execution.js";
 import { traditionalClosingRoutes } from "./routes/traditional-closing.js";
 import { governanceRoutes } from "./routes/governance.js";
+import { documentRoutes } from "./routes/documents.js";
 import { scrumRoutes } from "./routes/scrum.js";
 import { scheduleDailySweep } from "./services/sweep-service.js";
 
@@ -45,12 +48,15 @@ export interface AppOptions {
   accessLogPath?: string;
   /** Agenda a varredura diária (SIM-03, SIM-04). Desligada nos testes. */
   dailySweep?: boolean;
+  /** Pasta dos anexos (documentos, FER-05). Padrão: data/files. */
+  filesDir?: string;
 }
 
 export interface AppDeps {
   db: Db;
   cookieSecure: boolean;
   accessLog: AccessLog;
+  files: FileStore;
 }
 
 /** Usuário autenticado da requisição (as rotas privadas já passaram pelo hook). */
@@ -73,6 +79,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   await app.register(cookie);
+  // Acima do limite o arquivo chega truncado e o FileStore recusa com a explicação (FER-05, 50 MB).
+  await app.register(multipart, { throwFileSizeLimit: false });
   if (opts.webOrigin) await app.register(cors, { origin: opts.webOrigin, credentials: true });
 
   app.decorateRequest("auth", null);
@@ -136,7 +144,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return reply.status(500).send({ code: "VALIDATION", message: "Erro interno. Tente de novo.", missing: [] });
   });
 
-  const deps: AppDeps = { db, cookieSecure: opts.cookieSecure, accessLog: createAccessLog(opts.accessLogPath) };
+  const deps: AppDeps = { db, cookieSecure: opts.cookieSecure, accessLog: createAccessLog(opts.accessLogPath),
+    files: new FileStore(opts.filesDir ?? "data/files"),
+  };
   app.get("/api/health", { config: { public: true } }, async () => ({ ok: true }));
   await app.register(authRoutes(deps), { prefix: "/api" });
   await app.register(userRoutes(deps), { prefix: "/api/users" });
@@ -155,6 +165,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(traditionalClosingRoutes(deps), { prefix: "/api/projects" });
   await app.register(scrumRoutes(deps), { prefix: "/api/projects" });
   await app.register(governanceRoutes(deps), { prefix: "/api/projects" });
+  await app.register(documentRoutes(deps), { prefix: "/api/projects" });
   await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);

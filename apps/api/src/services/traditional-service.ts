@@ -12,6 +12,7 @@
 //   - O patrocinador aprova seja qual for o perfil global (inclusive Leitor):
 //     aprovar o TAP é ação do papel no projeto.
 //   - "Partes interessadas principais" ganhou a coluna charter.key_stakeholders.
+import { approveGate } from "./gate-service.js";
 import { sql } from "drizzle-orm";
 import { CORRECTION_REASON_MIN, type CharterInput, type ProjectPhase, type RequiredRolesInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
@@ -258,6 +259,7 @@ export function advancePhase(db: Db, auth: AuthCtx, projectId: string) {
       }
       await setAuditTag(tx, "state_change", null);
       await tx.execute(sql`update project set phase = 'planning' where id = ${projectId}`);
+      await approveGate(tx, auth, projectId, "g1");
       await setAuditTag(tx, null, null);
       return { id: projectId, phase: "planning" as ProjectPhase };
     }
@@ -275,17 +277,20 @@ export function advancePhase(db: Db, auth: AuthCtx, projectId: string) {
               execution_started_on = (select (now() at time zone o.timezone)::date from organization o where o.id = app_org_id())
             where id = ${projectId}`,
       );
+      await approveGate(tx, auth, projectId, "g2");
       await setAuditTag(tx, null, null);
       return { id: projectId, phase: "execution" as ProjectPhase };
     }
     if (a.phase === "execution") {
       // G3 (TRD-14, fatia 5b): todas as entregas aceitas ou canceladas por CR.
       await passG3(tx, projectId);
+      await approveGate(tx, auth, projectId, "g3");
       return { id: projectId, phase: "closing" as ProjectPhase };
     }
     if (a.phase === "closing") {
       // G4 (TRD-15, fatia 5b): lições, riscos/issues encerrados e termo aprovado.
       await passG4(tx, projectId);
+      await approveGate(tx, auth, projectId, "g4");
       return { id: projectId, phase: "closed" as ProjectPhase };
     }
     throw new RuleError(422, "VALIDATION", "Esta fase ainda não pode ser avançada.", ["Gate da fase atual cumprido"]);
