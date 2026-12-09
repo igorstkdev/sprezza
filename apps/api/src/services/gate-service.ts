@@ -4,14 +4,15 @@
 //
 // Decisão do Igor (08/12/2026): evidência é opcional e nunca bloqueia o gate; pode
 // ser acrescentada também depois do gate aprovado, nunca removida (trigger
-// gate_forward_only). Anexam o Gerente e o PMO, como quem avança a fase.
+// gate_forward_only). Anexam o Gerente e o PMO, como quem avança a fase, inclusive
+// com o projeto encerrado (o G4 é aprovado no mesmo passo que encerra o projeto).
 import { sql } from "drizzle-orm";
 import { GATE_CODES, type GateCode, type GateStatus } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { governanceReadable } from "./governance-service.js";
-import { assertNotClosed, tradEditable } from "./traditional-service.js";
+import { tradEditable } from "./traditional-service.js";
 
 export interface GateDto {
   id: string;
@@ -65,8 +66,8 @@ export function listGates(db: Db, auth: AuthCtx, projectId: string) {
 
 export function addGateEvidence(db: Db, auth: AuthCtx, projectId: string, gate: GateCode, documentIds: string[]) {
   return withTx(db, dbCtx(auth), async (tx) => {
-    const a = await tradEditable(tx, auth, projectId, "anexa evidência aos gates", true);
-    assertNotClosed(a);
+    // Decisão do Igor (08/12/2026): vale também com o projeto encerrado (evidência do G4).
+    await tradEditable(tx, auth, projectId, "anexa evidência aos gates", true);
     const ids = [...new Set(documentIds)];
     const ok = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`select id from document where project_id = ${projectId} and archived_at is null

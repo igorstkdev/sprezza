@@ -409,6 +409,7 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 08/12/2026 | "Gerar rascunho do TAP": só no Tradicional/Híbrido, na Iniciação, com o TAP em rascunho (recusa TRD-01); preenche só campos vazios. No Simples o Canvas é registro e alimenta o TAP na promoção (SIM-05) |
 | 08/12/2026 | Evidência de gate é opcional e nunca bloqueia; pode ser acrescentada também depois do gate aprovado, nunca removida |
 | 08/12/2026 | Documentos: sobem e versionam os mesmos papéis da governança (Leitor nunca; projeto encerrado só leitura); quem vê o projeto baixa qualquer versão; qualquer tipo de arquivo até 50 MB; o documento é arquivado, versões nunca apagadas |
+| 08/12/2026 | Evidência de gate pode ser acrescentada também com o projeto encerrado (evidência do G4); o resto do projeto encerrado continua somente leitura |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -491,7 +492,7 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
 - Fatia 8b:
-  - Pergunta ao Igor: projeto encerrado é somente leitura, então a evidência do G4 (aprovado no mesmo passo que encerra o projeto) só entra por correção de registro. Liberar evidência de gate depois do encerramento?
+  - Evidência de gate com o projeto encerrado aceita só documentos que já existem: subir documento novo continua recusado no projeto encerrado.
   - Correção de registro do documento cobre só título e pasta; o vínculo não muda por correção (não havia como validar o projeto do alvo ali).
   - "Mesmo projeto" de vínculo, evidência e comprovante é checado só no serviço (no banco: FK simples e RLS por org). Sem teste de RLS entre orgs em `document` e `gate`, nem do backfill da `0021`.
   - Faltam testes de Canvas no Scrum, no Híbrido e no Simples encerrado, e de "Gerar TAP" recusado por fase; e2e de evidência de gate e de comprovante de despesa; capturas claro/escuro das telas da 8b.

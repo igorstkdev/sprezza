@@ -230,6 +230,11 @@ describe("Gates com evidência (§4.1, §7.1)", () => {
     const other = await trd.planningScenario();
     const alien = (await upload(other.mgr, `/api/projects/${other.projectId}/documents`, { title: "Alheio" }, txt("x.txt", "x"))).json();
     expect((await s.call(sc.mgr, "POST", `${base}/gates/g3/evidence`, { documentIds: [alien.id] })).statusCode).toBe(422);
+    // Projeto encerrado: a evidência ainda entra (G4); o documento novo não sobe.
+    await s.ownerQuery(sc.orgId, "update project set status = 'closed', phase = 'closed' where id = $1", [sc.projectId]);
+    const g4 = await req(sc.mgr, "POST", `${base}/gates/g4/evidence`, { documentIds: [d2.id] });
+    expect(g4.evidence.map((e: { id: string }) => e.id)).toEqual([d2.id]);
+    expect((await upload(sc.mgr, `${base}/documents`, { title: "Termo" }, txt("t.txt", "t"))).statusCode).toBe(422);
     // Remover pela lista é impossível no banco.
     await expect(s.ownerQuery(sc.orgId, "update gate set evidence_document_ids = '{}' where project_id = $1 and gate = 'g1'", [sc.projectId])).rejects.toThrow(/evidência/);
   });
