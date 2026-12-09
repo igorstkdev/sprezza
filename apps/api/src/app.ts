@@ -20,6 +20,7 @@ import { simpleProjectRoutes, simpleStatusRoutes } from "./routes/simple.js";
 import { traditionalRoutes } from "./routes/traditional.js";
 import { traditionalExecutionRoutes } from "./routes/traditional-execution.js";
 import { traditionalClosingRoutes } from "./routes/traditional-closing.js";
+import { governanceRoutes } from "./routes/governance.js";
 import { scrumRoutes } from "./routes/scrum.js";
 import { scheduleDailySweep } from "./services/sweep-service.js";
 
@@ -153,6 +154,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(traditionalExecutionRoutes(deps), { prefix: "/api/projects" });
   await app.register(traditionalClosingRoutes(deps), { prefix: "/api/projects" });
   await app.register(scrumRoutes(deps), { prefix: "/api/projects" });
+  await app.register(governanceRoutes(deps), { prefix: "/api/projects" });
   await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);

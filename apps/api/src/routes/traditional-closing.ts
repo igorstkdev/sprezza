@@ -27,7 +27,10 @@ export const traditionalClosingRoutes =
     );
 
     // Issues
-    app.get<Id>("/:id/issues", (req) => gov.listIssues(db, authOf(req), req.params.id));
+    // Fatia 8a: issues e lições em todos os tipos; ?order=gut ordena pela matriz GUT.
+    app.get<Id & { Querystring: { order?: string } }>("/:id/issues", (req) =>
+      gov.listIssues(db, authOf(req), req.params.id, req.query.order === "gut" ? "gut" : "default"),
+    );
     app.post<Id>("/:id/issues", async (req, reply) => {
       const r = await gov.createIssue(db, authOf(req), req.params.id, issueInputSchema.parse(req.body));
       return reply.status(201).send(r);

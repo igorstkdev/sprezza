@@ -6,9 +6,7 @@ import { CharterTab } from "../components/trad/CharterTab";
 import { WbsTab } from "../components/trad/WbsTab";
 import { ScheduleTab } from "../components/trad/ScheduleTab";
 import { TradGantt } from "../components/trad/TradGantt";
-import { RisksTab } from "../components/trad/RisksTab";
-import { IssuesTab } from "../components/trad/IssuesTab";
-import { LessonsTab } from "../components/trad/LessonsTab";
+import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { ClosureTab } from "../components/trad/ClosureTab";
 import { RaciTab } from "../components/trad/RaciTab";
 import { BaselineTab } from "../components/trad/BaselineTab";
@@ -25,8 +23,8 @@ import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } f
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "charter" | "wbs" | "schedule" | "gantt" | "packages" | "risks" | "issues" | "raci" | "baseline" | "evm" | "lessons" | "closure" | "members" | "hours";
-const ALL_TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "packages", "risks", "issues", "raci", "baseline", "evm", "lessons", "closure", "members", "hours"];
+type Tab = "charter" | "wbs" | "schedule" | "gantt" | "packages" | "governance" | "raci" | "baseline" | "evm" | "closure" | "members" | "hours";
+const ALL_TABS: Tab[] = ["charter", "wbs", "schedule", "gantt", "packages", "governance", "raci", "baseline", "evm", "closure", "members", "hours"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
 const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing", closing: "closed" };
 
@@ -58,7 +56,7 @@ function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase:
   );
 }
 
-/** Projeto Tradicional: fases no topo e abas TAP · EAP · Cronograma · Gantt · Riscos · RACI · Baseline e CR · EVM · Membros · Horas. Só exibe e chama a API. */
+/** Projeto Tradicional: fases no topo e abas TAP · EAP · Cronograma · Gantt · Governança · RACI · Baseline e CR · EVM · Membros · Horas. Só exibe e chama a API. */
 export function TraditionalProject({ projectId, hybrid = false }: { projectId: string; hybrid?: boolean }) {
   const TABS = hybrid ? ALL_TABS : ALL_TABS.filter((k) => k !== "packages");
   const [presetNode, setPresetNode] = useState<string | null>(null);
@@ -158,12 +156,10 @@ export function TraditionalProject({ projectId, hybrid = false }: { projectId: s
             }}
           />
         )}
-        {tab === "risks" && <RisksTab projectId={projectId} />}
-        {tab === "issues" && <IssuesTab projectId={projectId} />}
+        {tab === "governance" && <GovernanceTab projectId={projectId} projectType={hybrid ? "hybrid" : "traditional"} />}
         {tab === "raci" && <RaciTab projectId={projectId} />}
         {tab === "baseline" && <BaselineTab key={presetNode ?? "none"} projectId={projectId} phase={phase} presetNodeId={presetNode} />}
         {tab === "evm" && <EvmTab projectId={projectId} />}
-        {tab === "lessons" && <LessonsTab projectId={projectId} />}
         {tab === "closure" && <ClosureTab projectId={projectId} />}
         {tab === "members" && <MembersPanel projectId={projectId} />}
         {tab === "hours" && (

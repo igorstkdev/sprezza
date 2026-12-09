@@ -254,3 +254,21 @@ export const SCRUM_TEAM_SOFT_LIMIT = 10;
  */
 export const SPRINT_LENGTH_MIN_DAYS = 1;
 export const SPRINT_LENGTH_MAX_DAYS = 30;
+
+// ---------- Ferramentas de gestão (fatia 8) ----------
+/** Ishikawa (§7.3): 6M. */
+export const ISHIKAWA_CATEGORIES = ["method", "machine", "manpower", "material", "measurement", "environment"] as const;
+export type IshikawaCategory = (typeof ISHIKAWA_CATEGORIES)[number];
+export const ISHIKAWA_CATEGORY_LABELS: Record<IshikawaCategory, string> = {
+  method: "Método",
+  machine: "Máquina",
+  manpower: "Mão de obra",
+  material: "Material",
+  measurement: "Medida",
+  environment: "Meio ambiente",
+};
+export const ISHIKAWA_STATUSES = ["open", "closed"] as const;
+export type IshikawaStatus = (typeof ISHIKAWA_STATUSES)[number];
+/** Entidades com matriz GUT nesta fatia (cartão do Quadro Operacional na fatia 11). */
+export const GUT_ENTITIES = ["risk", "issue"] as const;
+export type GutEntity = (typeof GUT_ENTITIES)[number];

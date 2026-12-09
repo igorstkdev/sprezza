@@ -127,6 +127,20 @@
       "when": 1796771884371,
       "tag": "0017_fatia7_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796775914155,
+      "tag": "0018_ferramentas_gestao",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796775923968,
+      "tag": "0019_fatia8a_rls",
+      "breakpoints": true
     }
   ]
 }

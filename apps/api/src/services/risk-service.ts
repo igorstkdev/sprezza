@@ -4,17 +4,22 @@
 // Decisão do Igor (05/12/2026): "Revisar riscos" é ação do Gerente (ou do PMO),
 // auditada; qualquer mudança em risco depois dela exige nova revisão.
 //
-// Escolhas de implementação (para revisão): Gerente, PMO e membros do projeto
-// (exceto Leitor) criam e editam riscos; risco fechado não conta para a TRD-12.
-// Risco ocorrido → issue (FER-01) fica para a fatia 8.
+// Fatia 8a (decisões do Igor, 08/12/2026): riscos em todos os tipos de projeto;
+// PMO, Gerente/Responsável e membros (exceto Leitor) criam e editam; a TRD-12
+// vale em todos os tipos; risco fechado ou transferido não conta para ela.
+//   FER-01 Marcar risco como ocorrido cria uma issue vinculada. Os dados da issue
+//          (título, prioridade, responsável, prazo) vêm com a marcação; a TRD-13
+//          vale para ela. Cada passagem para "ocorrido" gera uma issue.
 import { sql } from "drizzle-orm";
-import type { RiskInput, RiskUpdate } from "@sprezza/shared";
+import type { OccurrenceIssueInput, RiskInput, RiskUpdate } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
-import { isProjectMember, loadPolicy } from "./policy-service.js";
+import { governanceEditor, governanceReadable, gutColumns, nextProjectCode, type GutDto } from "./governance-service.js";
+import { insertIssue } from "./issue-service.js";
+import { loadPolicy } from "./policy-service.js";
 import { assertPerson } from "./task-service.js";
-import { assertNotClosed, tradEditable, tradReadable } from "./traditional-service.js";
+import { assertNotClosed, tradEditable } from "./traditional-service.js";
 
 export interface RiskDto {
   id: string;
@@ -36,30 +41,46 @@ export interface RiskDto {
   transferredTo: string | null;
   /** Score ≥ limite da política. */
   critical: boolean;
+  gut: GutDto | null;
+  /** FER-01: issues geradas (ou vinculadas) a este risco. */
+  linkedIssues: { id: string; code: string; status: string }[];
 }
 
-async function selectRisks(tx: Tx, projectId: string, id?: string): Promise<RiskDto[]> {
+async function selectRisks(tx: Tx, projectId: string, id?: string, order: "default" | "gut" = "default"): Promise<RiskDto[]> {
   const policy = await loadPolicy(tx);
   const r = await tx.execute<Omit<RiskDto, "critical"> & Record<string, unknown>>(
     sql`select r.id, r.code, r.title, r.description, r.category, r.probability, r.impact, r.score,
           r.strategy::text as strategy, r.response_plan as "responsePlan", r.trigger,
           r.owner_person_id as "ownerPersonId", pe.name as "ownerName", r.due_date::text as "dueDate", r.status::text as status,
-          r.transferred_to as "transferredTo"
+          r.transferred_to as "transferredTo", ${gutColumns},
+          coalesce((select json_agg(json_build_object('id', i.id, 'code', i.code, 'status', i.status) order by i.code)
+                    from issue i where i.risk_id = r.id and i.archived_at is null), '[]'::json) as "linkedIssues"
         from risk r left join person pe on pe.id = r.owner_person_id
+        left join gut_score g on g.entity_type = 'risk' and g.entity_id = r.id and g.archived_at is null
         where r.project_id = ${projectId} and r.archived_at is null ${id ? sql`and r.id = ${id}` : sql``}
-        order by r.score desc, r.code`,
+        order by ${order === "gut" ? sql`g.score desc nulls last,` : sql``} r.score desc, r.code`,
   );
   return r.rows.map((x) => ({ ...x, critical: x.score >= policy.criticalRiskScore }));
 }
 
-/** Gerente, PMO e membros (Leitor nunca). */
-async function riskEditor(tx: Tx, auth: AuthCtx, projectId: string) {
-  const a = await tradReadable(tx, auth, projectId, true);
-  if (auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
-    assertNotClosed(a);
-    return a;
+const riskEditor = (tx: Tx, auth: AuthCtx, projectId: string) => governanceEditor(tx, auth, projectId, "riscos");
+
+/**
+ * FER-01: o risco passou a ocorrido → issue vinculada, na mesma transação
+ * (a TRD-13 da issue recusa a marcação inteira).
+ */
+async function raiseOccurrenceIssue(
+  tx: Tx, projectId: string, riskId: string, category: string | null, data: OccurrenceIssueInput | undefined,
+) {
+  if (!data) {
+    throw new RuleError(422, "FER-01", "Marcar o risco como ocorrido cria uma issue: informe os dados dela.", [
+      "Dados da issue gerada (título e prioridade)",
+    ]);
   }
-  throw new RuleError(403, "NUC-01", "Só o PMO, o Gerente e os membros do projeto registram riscos.", ["Ser membro do projeto"]);
+  await insertIssue(tx, projectId, {
+    kind: "issue", title: data.title, description: data.description ?? null, priority: data.priority,
+    ownerPersonId: data.ownerPersonId ?? null, dueDate: data.dueDate ?? null, category, riskId,
+  });
 }
 
 /** TRD-12 sobre o estado final do risco. */
@@ -82,9 +103,9 @@ async function assertCriticalHasOwnerAndPlan(
   }
 }
 
-export function listRisks(db: Db, auth: AuthCtx, projectId: string) {
+export function listRisks(db: Db, auth: AuthCtx, projectId: string, order: "default" | "gut" = "default") {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await tradReadable(tx, auth, projectId);
+    await governanceReadable(tx, auth, projectId);
     const review = await tx.execute<{ at: string | null; by: string | null } & Record<string, unknown>>(
       sql`select to_json(rv.reviewed_at) #>> '{}' as at, pe.name as by
           from risk_review rv left join app_user u on u.id = rv.reviewed_by left join person pe on pe.id = u.person_id
@@ -95,7 +116,7 @@ export function listRisks(db: Db, auth: AuthCtx, projectId: string) {
                   >= coalesce((select max(updated_at) from risk where project_id = ${projectId}), '-infinity'::timestamptz), false) as stale`,
     );
     return {
-      risks: await selectRisks(tx, projectId),
+      risks: await selectRisks(tx, projectId, undefined, order),
       lastReview: review.rows[0] ? { reviewedAt: review.rows[0].at, reviewedByName: review.rows[0].by } : null,
       reviewNeeded: stale.rows[0]!.stale,
     };
@@ -118,10 +139,7 @@ export function createRisk(db: Db, auth: AuthCtx, projectId: string, input: Risk
       probability: input.probability, impact: input.impact, status: input.status ?? "identified",
       ownerPersonId: input.ownerPersonId ?? null, responsePlan: input.responsePlan ?? null,
     });
-    const n = await tx.execute<{ n: number } & Record<string, unknown>>(
-      sql`select count(*)::int + 1 as n from risk where project_id = ${projectId}`,
-    );
-    const code = `R-${String(n.rows[0]!.n).padStart(3, "0")}`;
+    const code = await nextProjectCode(tx, "risk", projectId, "R");
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into risk (project_id, code, title, description, category, probability, impact, strategy, response_plan,
                             trigger, owner_person_id, due_date, cost_impact, schedule_impact_days, residual_probability,
@@ -133,7 +151,11 @@ export function createRisk(db: Db, auth: AuthCtx, projectId: string, input: Risk
                   ${input.residualImpact ?? null}, ${input.status ?? "identified"}, ${input.transferredTo?.trim() || null})
           returning id`,
     );
-    return (await selectRisks(tx, projectId, r.rows[0]!.id))[0]!;
+    const id = r.rows[0]!.id;
+    if ((input.status ?? "identified") === "occurred") {
+      await raiseOccurrenceIssue(tx, projectId, id, input.category ?? null, input.occurrenceIssue);
+    }
+    return (await selectRisks(tx, projectId, id))[0]!;
   });
 }
 
@@ -163,6 +185,10 @@ export function updateRisk(db: Db, auth: AuthCtx, projectId: string, id: string,
       .filter(([k]) => input[k] !== undefined)
       .map(([k, c]) => sql`${sql.identifier(c)} = ${input[k] ?? null}`);
     if (set.length) await tx.execute(sql`update risk set ${sql.join(set, sql`, `)} where id = ${id}`);
+    if (next.status === "occurred" && cur.status !== "occurred") {
+      const category = input.category !== undefined ? input.category ?? null : cur.category;
+      await raiseOccurrenceIssue(tx, projectId, id, category, input.occurrenceIssue);
+    }
     return (await selectRisks(tx, projectId, id))[0]!;
   });
 }

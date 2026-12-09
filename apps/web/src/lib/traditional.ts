@@ -1,6 +1,6 @@
 // Tipos e consultas do projeto Tradicional. Nenhuma regra aqui: o servidor decide; a tela exibe e coleta.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CrStatus, IssueKind, IssuePriority, IssueStatus, ExpenseCategory, ProjectPhase, RaciLetter, RiskStatus, RiskStrategy, WbsKind } from "@sprezza/shared";
+import type { CrStatus, ExpenseCategory, ProjectPhase, RaciLetter, WbsKind } from "@sprezza/shared";
 import { api } from "./api";
 import { useSession } from "./session";
 
@@ -139,31 +139,6 @@ export function useSchedule(id: string) {
 }
 
 // ---------- Tradicional II (fatia 5a) ----------
-
-export interface Risk {
-  id: string;
-  code: string;
-  title: string;
-  description: string | null;
-  category: string | null;
-  probability: number;
-  impact: number;
-  score: number;
-  strategy: RiskStrategy | null;
-  responsePlan: string | null;
-  trigger: string | null;
-  ownerPersonId: string | null;
-  ownerName: string | null;
-  dueDate: string | null;
-  status: RiskStatus;
-  transferredTo: string | null;
-  critical: boolean;
-}
-export interface RisksData {
-  risks: Risk[];
-  lastReview: { reviewedAt: string; reviewedByName: string | null } | null;
-  reviewNeeded: boolean;
-}
 
 export interface RaciData {
   deliverables: { id: string; code: string; name: string; cells: { personId: string; letter: RaciLetter }[] }[];
@@ -338,9 +313,6 @@ export function usePackages(id: string) {
   return useQuery({ queryKey: ["packages", id], queryFn: () => api<AgilePackage[]>("GET", `/api/projects/${id}/packages`), retry: false });
 }
 
-export function useRisks(id: string) {
-  return useQuery({ queryKey: ["risks", id], queryFn: () => api<RisksData>("GET", `/api/projects/${id}/risks`), retry: false });
-}
 export function useRaci(id: string) {
   return useQuery({ queryKey: ["raci", id], queryFn: () => api<RaciData>("GET", `/api/projects/${id}/raci`), retry: false });
 }
@@ -360,50 +332,12 @@ export function useExpenses(id: string) {
   return useQuery({ queryKey: ["expenses", id], queryFn: () => api<Expense[]>("GET", `/api/projects/${id}/expenses`), retry: false });
 }
 
-export interface Issue {
-  id: string;
-  code: string;
-  kind: IssueKind;
-  title: string;
-  description: string | null;
-  priority: IssuePriority;
-  status: IssueStatus;
-  ownerPersonId: string | null;
-  ownerName: string | null;
-  dueDate: string | null;
-  impact: string | null;
-  resolution: string | null;
-  category: string | null;
-  riskId: string | null;
-  riskCode: string | null;
-  taskId: string | null;
-  taskCode: string | null;
-  transferredTo: string | null;
-}
-export interface Lesson {
-  id: string;
-  code: string;
-  situation: string;
-  impact: string;
-  recommendation: string;
-  category: string | null;
-  phase: string | null;
-  tags: string[];
-  createdByName: string | null;
-  createdAt: string;
-}
 export interface ClosureData {
   term: { summary: string | null; resultsVsObjectives: string | null; approvedAt: string | null; approvedByName: string | null };
   termMissing: string[];
   missing: string[];
   canEdit: boolean;
   canApprove: boolean;
-}
-export function useIssues(id: string) {
-  return useQuery({ queryKey: ["issues", id], queryFn: () => api<Issue[]>("GET", `/api/projects/${id}/issues`), retry: false });
-}
-export function useLessons(id: string) {
-  return useQuery({ queryKey: ["lessons", id], queryFn: () => api<Lesson[]>("GET", `/api/projects/${id}/lessons`), retry: false });
 }
 export function useClosure(id: string) {
   return useQuery({ queryKey: ["closure", id], queryFn: () => api<ClosureData>("GET", `/api/projects/${id}/closure-term`), retry: false });
@@ -426,7 +360,7 @@ export function useRefreshTrad(id: string) {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: ["projects"] });
-    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure", "packages"]) {
+    for (const k of ["charter", "wbs", "schedule", "risks", "raci", "baseline", "crs", "evm", "evm-snapshots", "expenses", "issues", "lessons", "closure", "packages", "decisions", "stakeholders", "ishikawa", "lesson-suggestions"]) {
       void qc.invalidateQueries({ queryKey: [k, id] });
     }
     void qc.invalidateQueries({ queryKey: ["alerts"] });

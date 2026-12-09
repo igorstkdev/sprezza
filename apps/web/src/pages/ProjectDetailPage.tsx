@@ -12,6 +12,7 @@ import { WarningPanel } from "../components/WarningPanel";
 import { StatusPill } from "../components/StatusPill";
 import { TaskGrid } from "../components/TaskGrid";
 import { GanttChart } from "../components/GanttChart";
+import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { ImportDialog } from "../components/ImportDialog";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { PromoteDialog } from "../components/PromoteDialog";
@@ -69,8 +70,8 @@ export function ProjectDetailPage() {
   );
 }
 
-type Tab = "grid" | "gantt" | "members" | "hours";
-const TABS: Tab[] = ["grid", "gantt", "members", "hours"];
+type Tab = "grid" | "gantt" | "governance" | "members" | "hours";
+const TABS: Tab[] = ["grid", "gantt", "governance", "members", "hours"];
 
 /** Projeto Simples: Grade · Gantt · Membros · Horas. Só exibe e chama a API. */
 function SimpleProject({ projectId }: { projectId: string }) {
@@ -81,7 +82,7 @@ function SimpleProject({ projectId }: { projectId: string }) {
   const tasks = useTasks(projectId);
   const statuses = useSimpleStatuses();
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
-  const labels: Record<Tab, string> = { grid: t.simpleTabs.grid, gantt: t.simpleTabs.gantt, members: t.simpleTabs.members, hours: t.simpleTabs.hours };
+  const labels: Record<Tab, string> = { grid: t.simpleTabs.grid, gantt: t.simpleTabs.gantt, governance: t.simpleTabs.governance, members: t.simpleTabs.members, hours: t.simpleTabs.hours };
 
   return (
     <>
@@ -125,6 +126,7 @@ function SimpleProject({ projectId }: { projectId: string }) {
           />
         )}
         {tab === "gantt" && tasks.data && <GanttChart tasks={tasks.data} />}
+        {tab === "governance" && <GovernanceTab projectId={projectId} projectType="simple" />}
         {tab === "members" && <MembersPanel projectId={projectId} />}
         {tab === "hours" && <ProjectHours projectId={projectId} />}
       </div>

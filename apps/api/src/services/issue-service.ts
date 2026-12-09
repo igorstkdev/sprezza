@@ -1,34 +1,23 @@
-// Issues (§7.1), versão mínima da fatia 5b, e lições aprendidas.
-//   TRD-13 Issue crítica precisa de responsável e prazo.
+// Issues (§7.1) e lições aprendidas, em todos os tipos de projeto (fatia 8a).
+//   TRD-13 Issue crítica precisa de responsável e prazo (todos os tipos, decisão do Igor 08/12/2026).
+//   FER-02 Issue crítica ou repetida (mesma categoria 3 vezes no projeto) sugere Ishikawa.
+//   FER-07 Projeto novo mostra lições de projetos com mesmo tipo, departamento ou etiquetas.
 //
-// Decisões do Igor (07/12/2026): membros do projeto (exceto Leitor) e o PMO
-// registram e editam issues e lições, em qualquer fase até o G4 (encerrado = somente leitura); issue transferida diz
-// para onde foi. Ishikawa, GUT e FER-01/02/07 ficam na fatia 8.
+// Decisões do Igor: membros do projeto (exceto Leitor) e o PMO registram e editam
+// issues e lições, em qualquer fase até o G4 (encerrado = somente leitura); issue
+// transferida diz para onde foi (07/12/2026). FER-02 conta issues e impedimentos
+// não arquivados com a mesma categoria (sem diferença de caixa/espaços), em
+// qualquer status, até a issue ganhar um Ishikawa; não grava alerta. FER-07:
+// lições são base da empresa (a sugestão ignora a visibilidade do projeto de
+// origem); ordem = critérios em comum, depois a mais recente (08/12/2026).
 import { sql } from "drizzle-orm";
 import type { IssueInput, IssueUpdate, LessonInput, LessonUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
-import { isProjectMember } from "./policy-service.js";
+import { textArray } from "../lib/format.js";
 import { assertPerson } from "./task-service.js";
-import { assertNotClosed, tradReadable, type TradAccess } from "./traditional-service.js";
-
-/** Gerente, PMO e membros do projeto (Leitor nunca). */
-async function governanceEditor(tx: Tx, auth: AuthCtx, projectId: string, what: string): Promise<TradAccess> {
-  const a = await tradReadable(tx, auth, projectId, true);
-  if (auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
-    assertNotClosed(a);
-    return a;
-  }
-  throw new RuleError(403, "NUC-01", `Só o PMO, o Gerente e os membros do projeto registram ${what}.`, ["Ser membro do projeto"]);
-}
-
-async function nextCode(tx: Tx, table: "issue" | "lesson_learned", projectId: string, prefix: string) {
-  const n = await tx.execute<{ n: number } & Record<string, unknown>>(
-    sql`select count(*)::int + 1 as n from ${sql.identifier(table)} where project_id = ${projectId}`,
-  );
-  return `${prefix}-${String(n.rows[0]!.n).padStart(3, "0")}`;
-}
+import { governanceEditor, governanceReadable, gutColumns, nextProjectCode, type GutDto } from "./governance-service.js";
 
 // ---------------------------------------------------------------- issues
 
@@ -51,29 +40,49 @@ export interface IssueDto {
   taskId: string | null;
   taskCode: string | null;
   transferredTo: string | null;
+  /** FER-02: sugestão de Ishikawa (null quando não há ou quando a issue já tem um). */
+  ishikawaSuggestion: "critical" | "repeated" | null;
+  ishikawaId: string | null;
+  ishikawaStatus: string | null;
+  gut: GutDto | null;
 }
 
-async function selectIssues(tx: Tx, projectId: string, id?: string): Promise<IssueDto[]> {
+/** FER-02: categoria normalizada (sem caixa nem espaços nas pontas). */
+const normCategory = (col: string) => sql`nullif(lower(btrim(${sql.raw(col)})), '')`;
+
+/** FER-02 para um select de `issue i` com `left join ishikawa ik`. */
+export const ishikawaSuggestionColumn = sql`case
+    when ik.id is not null then null
+    when i.priority = 'critical' then 'critical'
+    when (select count(*) from issue j where j.project_id = i.project_id and j.archived_at is null
+            and ${normCategory("j.category")} = ${normCategory("i.category")}) >= 3 then 'repeated'
+  end as "ishikawaSuggestion"`;
+
+async function selectIssues(tx: Tx, projectId: string, id?: string, order: "default" | "gut" = "default"): Promise<IssueDto[]> {
   const r = await tx.execute<IssueDto & Record<string, unknown>>(
     sql`select i.id, i.code, i.kind::text as kind, i.title, i.description, i.priority::text as priority,
           i.status::text as status, i.owner_person_id as "ownerPersonId", pe.name as "ownerName",
           i.due_date::text as "dueDate", i.impact, i.resolution, i.category,
           i.risk_id as "riskId", r.code as "riskCode", i.task_id as "taskId", t.code as "taskCode",
-          i.transferred_to as "transferredTo"
+          i.transferred_to as "transferredTo",
+          ${ishikawaSuggestionColumn}, ik.id as "ishikawaId", ik.status::text as "ishikawaStatus", ${gutColumns}
         from issue i
         left join person pe on pe.id = i.owner_person_id
         left join risk r on r.id = i.risk_id
         left join task t on t.id = i.task_id
+        left join ishikawa ik on ik.issue_id = i.id and ik.archived_at is null
+        left join gut_score g on g.entity_type = 'issue' and g.entity_id = i.id and g.archived_at is null
         where i.project_id = ${projectId} and i.archived_at is null
-          -- Fatia 7: impedimento de pacote ágil é do Scrum Team do pacote (SCR-18), não da lista de issues.
+          -- Fatia 7: impedimento (do projeto Scrum ou de pacote ágil) é do Scrum Team (SCR-18), não da lista de issues.
           and i.agile_scope_id is null ${id ? sql`and i.id = ${id}` : sql``}
-        order by array_position(array['critical','high','medium','low']::text[], i.priority::text), i.code`,
+        order by ${order === "gut" ? sql`g.score desc nulls last,` : sql``}
+          array_position(array['critical','high','medium','low']::text[], i.priority::text), i.code`,
   );
   return r.rows;
 }
 
 /** TRD-13 e destino da transferência, sobre o estado final da issue. */
-function assertIssueRules(i: { priority: string; status: string; ownerPersonId: string | null; dueDate: string | null; transferredTo: string | null }) {
+export function assertIssueRules(i: { priority: string; status: string; ownerPersonId: string | null; dueDate: string | null; transferredTo: string | null }) {
   if (i.priority === "critical") {
     const missing: string[] = [];
     if (!i.ownerPersonId) missing.push("Responsável");
@@ -97,34 +106,60 @@ async function assertLinks(tx: Tx, projectId: string, input: { riskId?: string |
   }
 }
 
-export function listIssues(db: Db, auth: AuthCtx, projectId: string) {
+export function listIssues(db: Db, auth: AuthCtx, projectId: string, order: "default" | "gut" = "default") {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await tradReadable(tx, auth, projectId);
-    return selectIssues(tx, projectId);
+    await governanceReadable(tx, auth, projectId);
+    return selectIssues(tx, projectId, undefined, order);
   });
+}
+
+export function getIssue(tx: Tx, projectId: string, id: string): Promise<IssueDto | undefined> {
+  return selectIssues(tx, projectId, id).then((r) => r[0]);
+}
+
+export interface NewIssue {
+  kind: "issue" | "impediment";
+  title: string;
+  description?: string | null;
+  priority: string;
+  status?: string;
+  ownerPersonId?: string | null;
+  dueDate?: string | null;
+  impact?: string | null;
+  resolution?: string | null;
+  category?: string | null;
+  riskId?: string | null;
+  taskId?: string | null;
+  transferredTo?: string | null;
+}
+
+/** Grava uma issue já com acesso checado: responsável, vínculos e TRD-13. Usada também pela FER-01. */
+export async function insertIssue(tx: Tx, projectId: string, input: NewIssue): Promise<string> {
+  await assertPerson(tx, input.ownerPersonId);
+  await assertLinks(tx, projectId, input);
+  const status = input.status ?? "open";
+  const transferredTo = input.transferredTo?.trim() || null;
+  assertIssueRules({
+    priority: input.priority, status, ownerPersonId: input.ownerPersonId ?? null, dueDate: input.dueDate ?? null, transferredTo,
+  });
+  const code = await nextProjectCode(tx, "issue", projectId, "ISS");
+  const r = await tx.execute<{ id: string } & Record<string, unknown>>(
+    sql`insert into issue (project_id, code, kind, title, description, priority, status, owner_person_id, due_date,
+                           impact, resolution, category, risk_id, task_id, transferred_to)
+        values (${projectId}, ${code}, ${input.kind}, ${input.title}, ${input.description ?? null}, ${input.priority},
+                ${status}, ${input.ownerPersonId ?? null}, ${input.dueDate ?? null}, ${input.impact ?? null},
+                ${input.resolution ?? null}, ${input.category ?? null}, ${input.riskId ?? null}, ${input.taskId ?? null},
+                ${transferredTo})
+        returning id`,
+  );
+  return r.rows[0]!.id;
 }
 
 export function createIssue(db: Db, auth: AuthCtx, projectId: string, input: IssueInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await governanceEditor(tx, auth, projectId, "issues");
-    await assertPerson(tx, input.ownerPersonId);
-    await assertLinks(tx, projectId, input);
-    const status = input.status ?? "open";
-    const transferredTo = input.transferredTo?.trim() || null;
-    assertIssueRules({
-      priority: input.priority, status, ownerPersonId: input.ownerPersonId ?? null, dueDate: input.dueDate ?? null, transferredTo,
-    });
-    const code = await nextCode(tx, "issue", projectId, "ISS");
-    const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into issue (project_id, code, kind, title, description, priority, status, owner_person_id, due_date,
-                             impact, resolution, category, risk_id, task_id, transferred_to)
-          values (${projectId}, ${code}, ${input.kind}, ${input.title}, ${input.description ?? null}, ${input.priority},
-                  ${status}, ${input.ownerPersonId ?? null}, ${input.dueDate ?? null}, ${input.impact ?? null},
-                  ${input.resolution ?? null}, ${input.category ?? null}, ${input.riskId ?? null}, ${input.taskId ?? null},
-                  ${transferredTo})
-          returning id`,
-    );
-    return (await selectIssues(tx, projectId, r.rows[0]!.id))[0]!;
+    const id = await insertIssue(tx, projectId, { ...input, kind: input.kind });
+    return (await selectIssues(tx, projectId, id))[0]!;
   });
 }
 
@@ -184,12 +219,10 @@ async function selectLessons(tx: Tx, projectId: string, id?: string): Promise<Le
   return r.rows;
 }
 
-/** text[] sem depender da expansão de arrays do Drizzle. */
-const textArray = (v: readonly string[]) => sql`array(select jsonb_array_elements_text(${JSON.stringify(v)}::jsonb))`;
 
 export function listLessons(db: Db, auth: AuthCtx, projectId: string) {
   return withTx(db, dbCtx(auth), async (tx) => {
-    await tradReadable(tx, auth, projectId);
+    await governanceReadable(tx, auth, projectId);
     return selectLessons(tx, projectId);
   });
 }
@@ -197,7 +230,7 @@ export function listLessons(db: Db, auth: AuthCtx, projectId: string) {
 export function createLesson(db: Db, auth: AuthCtx, projectId: string, input: LessonInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await governanceEditor(tx, auth, projectId, "lições aprendidas");
-    const code = await nextCode(tx, "lesson_learned", projectId, "LIC");
+    const code = await nextProjectCode(tx, "lesson_learned", projectId, "LIC");
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into lesson_learned (project_id, code, situation, impact, recommendation, category, phase, tags)
           values (${projectId}, ${code}, ${input.situation}, ${input.impact}, ${input.recommendation},
@@ -239,5 +272,57 @@ export function archiveLesson(db: Db, auth: AuthCtx, projectId: string, id: stri
     await lessonOf(tx, projectId, id);
     await tx.execute(sql`update lesson_learned set archived_at = now() where id = ${id}`);
     return { id, archived: true };
+  });
+}
+
+// ---------------------------------------------------------------- FER-07
+
+export interface LessonSuggestionDto extends LessonDto {
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  /** Critérios em comum com o projeto pedido. */
+  matches: ("type" | "department" | "tags")[];
+}
+
+/**
+ * FER-07: lições não arquivadas de outros projetos da organização com o mesmo
+ * tipo, o mesmo departamento (sem diferença de caixa/espaços) ou etiqueta em
+ * comum. Quem pede precisa ver o projeto atual (USR-05); o projeto de origem
+ * não precisa ser visível (lições são base da empresa).
+ */
+export function lessonSuggestions(db: Db, auth: AuthCtx, projectId: string) {
+  return withTx(db, dbCtx(auth), async (tx) => {
+    await governanceReadable(tx, auth, projectId);
+    const r = await tx.execute<Omit<LessonSuggestionDto, "matches"> & { m_type: boolean; m_dept: boolean; m_tags: boolean } & Record<string, unknown>>(
+      sql`with cur as (
+            select type, nullif(lower(btrim(department)), '') as dept,
+                   coalesce(array(select lower(btrim(x)) from unnest(tags) x), '{}') as tags
+            from project where id = ${projectId}
+          ), cand as (
+            select l.id, l.code, l.situation, l.impact, l.recommendation, l.category, l.phase, l.tags,
+                   pe.name as "createdByName", to_json(l.created_at) #>> '{}' as "createdAt", l.created_at,
+                   p.id as "projectId", p.code as "projectCode", p.name as "projectName",
+                   p.type = cur.type as m_type,
+                   coalesce(nullif(lower(btrim(p.department)), '') = cur.dept, false) as m_dept,
+                   coalesce(array(select lower(btrim(x)) from unnest(l.tags || p.tags) x) && cur.tags, false) as m_tags
+            from lesson_learned l
+            join project p on p.id = l.project_id and p.archived_at is null
+            cross join cur
+            left join app_user u on u.id = l.created_by left join person pe on pe.id = u.person_id
+            where l.archived_at is null and l.project_id <> ${projectId}
+          )
+          select * from cand where m_type or m_dept or m_tags
+          order by (m_type::int + m_dept::int + m_tags::int) desc, created_at desc
+          limit 20`,
+    );
+    return r.rows.map(({ m_type, m_dept, m_tags, created_at: _c, ...rest }) => ({
+      ...rest,
+      matches: [
+        ...(m_type ? (["type"] as const) : []),
+        ...(m_dept ? (["department"] as const) : []),
+        ...(m_tags ? (["tags"] as const) : []),
+      ],
+    })) as LessonSuggestionDto[];
   });
 }

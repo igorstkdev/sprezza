@@ -72,6 +72,13 @@ export const RULES = {
   "HIB-04": "Sprint que termina depois da data planejada do pacote gera alerta e sugere change request",
   "HIB-05": "O pacote ágil só é aceito com o backlog concluído ou com os itens restantes descartados pelo PO",
   "HIB-06": "Itens do pacote ágil não têm datas nem entram no CPM; o pacote entra como bloco",
+  "FER-01": "Marcar risco como ocorrido cria uma issue vinculada",
+  "FER-02": "Issue crítica ou repetida (mesma categoria 3 vezes no projeto) sugere Ishikawa",
+  "FER-03": "Causa confirmada no Ishikawa só é fechada com ação, responsável e prazo",
+  "FER-04": "CR aprovada ou rejeitada gera registro de Decisão automaticamente",
+  "FER-05": "Documento nunca é sobrescrito: nova versão mantém as anteriores",
+  "FER-06": "RACI só usa pessoas cadastradas, nunca nomes em texto",
+  "FER-07": "Ao criar projeto, o sistema sugere lições de projetos com mesmo tipo, departamento ou etiquetas",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

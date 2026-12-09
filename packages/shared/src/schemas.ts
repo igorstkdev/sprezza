@@ -9,6 +9,7 @@ import {
   EXPENSE_CATEGORIES,
   ISSUE_KINDS,
   ISSUE_PRIORITIES,
+  ISHIKAWA_CATEGORIES,
   ISSUE_STATUSES,
   RACI_LETTERS,
   RISK_STATUSES,
@@ -177,6 +178,8 @@ export const projectInputSchema = z.object({
   managerPersonId: z.string().uuid().nullish(),
   department: z.string().trim().nullish(),
   description: z.string().trim().nullish(),
+  /** Fatia 8: etiquetas, usadas na sugestão de lições (FER-07). */
+  tags: z.array(z.string().trim().min(1)).max(30).default([]),
   startDate: isoDate.nullish(),
   endDate: isoDate.nullish(),
   /** Scrum (fatia 6): PO e SM obrigatórios, uma pessoa em cada (SCR-01). */
@@ -459,6 +462,16 @@ export const changeRequestUpdateSchema = changeRequestInputSchema.partial();
 export type ChangeRequestUpdate = z.infer<typeof changeRequestUpdateSchema>;
 export const crDecisionSchema = z.object({ note: z.string().trim().default("") });
 
+/** FER-01 (decisão do Igor, 08/12/2026): dados da issue pedidos ao marcar o risco como ocorrido. */
+export const occurrenceIssueSchema = z.object({
+  title: z.string().trim().min(1),
+  description: text,
+  priority: z.enum(ISSUE_PRIORITIES),
+  ownerPersonId: z.string().uuid().nullish(),
+  dueDate: isoDate.nullish(),
+});
+export type OccurrenceIssueInput = z.infer<typeof occurrenceIssueSchema>;
+
 const score = z.number().int().min(1).max(5);
 export const riskInputSchema = z.object({
   title: z.string().trim().min(1),
@@ -478,6 +491,8 @@ export const riskInputSchema = z.object({
   status: z.enum(RISK_STATUSES).optional(),
   /** Obrigatório quando status = transferred (decisão do Igor, 07/12/2026). */
   transferredTo: text,
+  /** FER-01: obrigatório quando o risco passa a ocorrido. */
+  occurrenceIssue: occurrenceIssueSchema.optional(),
 });
 export type RiskInput = z.infer<typeof riskInputSchema>;
 export const riskUpdateSchema = riskInputSchema.partial();
@@ -650,3 +665,58 @@ export const packageTeamInputSchema = z.object({
   reason: z.string().trim().optional(),
 });
 export type PackageTeamInput = z.infer<typeof packageTeamInputSchema>;
+
+// ---------- Ferramentas de gestão (fatia 8) ----------
+
+
+export const decisionInputSchema = z.object({
+  title: z.string().trim().min(1),
+  context: text,
+  options: z.array(z.string().trim().min(1)).max(20).default([]),
+  decision: z.string().trim().min(1),
+  rationale: text,
+  decidedByPersonId: z.string().uuid().nullish(),
+  decidedOn: isoDate,
+  impact: text,
+});
+export type DecisionInput = z.infer<typeof decisionInputSchema>;
+export const decisionUpdateSchema = decisionInputSchema.omit({ options: true }).extend({ options: z.array(z.string().trim().min(1)).max(20) }).partial();
+export type DecisionUpdate = z.infer<typeof decisionUpdateSchema>;
+
+const level = z.number().int().min(1).max(5);
+/** Parte interessada: pessoa cadastrada ou externa, nunca as duas (FER-06 vale para a pessoa interna). */
+export const stakeholderInputSchema = z.object({
+  personId: z.string().uuid().nullish(),
+  externalName: text,
+  organization: text,
+  interest: level,
+  influence: level,
+  engagementStrategy: text,
+});
+export type StakeholderInput = z.infer<typeof stakeholderInputSchema>;
+export const stakeholderUpdateSchema = stakeholderInputSchema.partial();
+export type StakeholderUpdate = z.infer<typeof stakeholderUpdateSchema>;
+
+export const ishikawaCauseSchema = z.object({
+  category: z.enum(ISHIKAWA_CATEGORIES),
+  text: z.string().trim().min(1),
+  whys: z.array(z.string().trim().min(1)).max(5).default([]),
+});
+export type IshikawaCause = z.infer<typeof ishikawaCauseSchema>;
+export const ishikawaCreateSchema = z.object({ issueId: z.string().uuid(), problem: text });
+export type IshikawaCreateInput = z.infer<typeof ishikawaCreateSchema>;
+export const ishikawaUpdateSchema = z
+  .object({
+    problem: z.string().trim().min(1),
+    causes: z.array(ishikawaCauseSchema).max(60),
+    confirmedCause: text,
+    actionDescription: text,
+    actionOwnerPersonId: z.string().uuid().nullish(),
+    actionDueDate: isoDate.nullish(),
+    actionTaskId: z.string().uuid().nullish(),
+  })
+  .partial();
+export type IshikawaUpdate = z.infer<typeof ishikawaUpdateSchema>;
+
+export const gutInputSchema = z.object({ gravity: level, urgency: level, trend: level });
+export type GutInput = z.infer<typeof gutInputSchema>;

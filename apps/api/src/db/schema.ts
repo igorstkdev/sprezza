@@ -29,6 +29,8 @@ import {
   AUDIT_ACTIONS,
   BACKLOG_ITEM_KINDS,
   BACKLOG_ITEM_STATUSES,
+  GUT_ENTITIES,
+  ISHIKAWA_STATUSES,
   PRODUCT_GOAL_STATUSES,
   RETRO_ACTION_STATUSES,
   SPRINT_EVENT_KINDS,
@@ -1115,3 +1117,116 @@ export const retroAction = pgTable("retro_action", {
   backlogItemId: uuid("backlog_item_id").references(() => backlogItem.id),
   status: retroActionStatusEnum("status").notNull().default("open"),
 });
+
+// ---------- Ferramentas de gestão (fatia 8a) ----------
+
+export const ishikawaStatusEnum = pgEnum("ishikawa_status", ISHIKAWA_STATUSES);
+export const gutEntityEnum = pgEnum("gut_entity", GUT_ENTITIES);
+
+/** Decisão (§7.1). FER-04: gerada pela CR aprovada ou rejeitada (uma por CR). */
+export const decision = pgTable(
+  "decision",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    context: text("context"),
+    options: jsonb("options").notNull().default([]),
+    decision: text("decision").notNull(),
+    rationale: text("rationale"),
+    decidedBy: uuid("decided_by").references(() => person.id),
+    decidedOn: date("decided_on").notNull(),
+    impact: text("impact"),
+    changeRequestId: uuid("change_request_id").references(() => changeRequest.id),
+    /** Tabela gate na fatia 8b; sem FK por ora. */
+    gateId: uuid("gate_id"),
+  },
+  (t) => [
+    uniqueIndex("decision_project_code_uq").on(t.projectId, t.code),
+    uniqueIndex("decision_cr_uq").on(t.changeRequestId).where(sql`${t.changeRequestId} IS NOT NULL`),
+  ],
+);
+
+/** Parte interessada (§7.1): pessoa cadastrada ou externa, nunca as duas nem nenhuma. */
+export const stakeholder = pgTable(
+  "stakeholder",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    personId: uuid("person_id").references(() => person.id),
+    externalName: text("external_name"),
+    organization: text("organization"),
+    interest: smallint("interest").notNull(),
+    influence: smallint("influence").notNull(),
+    engagementStrategy: text("engagement_strategy"),
+  },
+  (t) => [
+    check(
+      "stakeholder_person_xor_external",
+      sql`(${t.personId} IS NOT NULL) <> (coalesce(btrim(${t.externalName}), '') <> '')`,
+    ),
+    check("stakeholder_interest_range", sql`${t.interest} between 1 and 5`),
+    check("stakeholder_influence_range", sql`${t.influence} between 1 and 5`),
+  ],
+);
+
+/** Ishikawa + 5 Porquês (§7.3). FER-03: fecha só com causa confirmada, ação, responsável e prazo. */
+export const ishikawa = pgTable(
+  "ishikawa",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issue.id),
+    problem: text("problem").notNull(),
+    causes: jsonb("causes").notNull().default([]),
+    confirmedCause: text("confirmed_cause"),
+    /** Decisão do Igor (08/12/2026): a ação é texto, com tarefa opcional. */
+    actionDescription: text("action_description"),
+    actionTaskId: uuid("action_task_id").references(() => task.id),
+    actionOwnerId: uuid("action_owner_id").references(() => person.id),
+    actionDueDate: date("action_due_date"),
+    status: ishikawaStatusEnum("status").notNull().default("open"),
+    closedAt: tstz("closed_at"),
+  },
+  (t) => [
+    uniqueIndex("ishikawa_issue_uq").on(t.issueId).where(sql`${t.archivedAt} IS NULL`),
+    check(
+      "ishikawa_closed_complete",
+      sql`${t.status}::text <> 'closed' OR (coalesce(btrim(${t.confirmedCause}), '') <> ''
+            AND coalesce(btrim(${t.actionDescription}), '') <> ''
+            AND ${t.actionOwnerId} IS NOT NULL AND ${t.actionDueDate} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** Matriz GUT (§7.3) de risco ou issue; score = G × U × T. */
+export const gutScore = pgTable(
+  "gut_score",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    entityType: gutEntityEnum("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    gravity: smallint("gravity").notNull(),
+    urgency: smallint("urgency").notNull(),
+    trend: smallint("trend").notNull(),
+    score: smallint("score").generatedAlwaysAs(sql`gravity * urgency * trend`),
+  },
+  (t) => [
+    uniqueIndex("gut_entity_uq").on(t.entityType, t.entityId),
+    check("gut_gravity_range", sql`${t.gravity} between 1 and 5`),
+    check("gut_urgency_range", sql`${t.urgency} between 1 and 5`),
+    check("gut_trend_range", sql`${t.trend} between 1 and 5`),
+  ],
+);

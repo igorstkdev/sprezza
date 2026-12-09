@@ -184,6 +184,7 @@ test("TRD-14 TRD-13 Encerramento abre; issue crítica sem prazo é recusada na t
   await expect(page.getByText("Projeto avançou de fase")).toBeVisible();
   await expect(page.getByRole("button", { name: "Encerrar projeto" })).toBeVisible();
 
+  await tab(page, "Governança").click();
   await tab(page, "Issues").click();
   await page.getByRole("button", { name: "Registrar issue" }).click();
   const dlg = page.getByRole("dialog");
@@ -208,6 +209,7 @@ test("TRD-15 encerrar sem lição é recusado; lição, riscos e issues encerrad
   await expect(page.getByText("Ao menos uma lição aprendida").first()).toBeVisible();
 
   // Lição pela tela.
+  await tab(page, "Governança").click();
   await tab(page, "Lições").click();
   await page.getByRole("button", { name: "Registrar lição" }).click();
   const dlg = page.getByRole("dialog");

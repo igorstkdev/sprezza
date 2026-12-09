@@ -14,6 +14,8 @@ import { Dialog } from "../components/Dialog";
 import { SelectField, TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { useToast } from "../components/Toast";
+import { LessonSuggestions } from "../components/governance/LessonsTab";
+import type { LessonSuggestion } from "../lib/governance";
 import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
 
@@ -105,12 +107,15 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const [responsibleId, setResponsibleId] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [tags, setTags] = useState("");
+  const [related, setRelated] = useState<string | null>(null);
   const [error, setError] = useState<RuleErrorBody | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      const body =
+      const tagList = tags.split(",").map((x) => x.trim()).filter(Boolean);
+      const base =
         kind === "scrum"
           ? {
               code,
@@ -139,13 +144,32 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
               ...(start ? { startDate: start } : {}),
               ...(end ? { endDate: end } : {}),
             };
+      const body = { ...base, ...(tagList.length ? { tags: tagList } : {}) };
       const p = await api<Project & { warnings?: { code: string; message: string }[] }>("POST", "/api/projects", body);
       toast(t.projects3.created, p.warnings?.length ? { message: p.warnings.map((w) => w.message).join(" "), tone: "accent" } : undefined);
       void qc.invalidateQueries({ queryKey: ["projects"] });
-      onCreated(p.id);
+      // FER-07: se há lições de projetos parecidos, mostra antes de abrir o projeto.
+      const suggestions = await qc
+        .fetchQuery({ queryKey: ["lesson-suggestions", p.id], queryFn: () => api<LessonSuggestion[]>("GET", `/api/projects/${p.id}/lesson-suggestions`), staleTime: 0 })
+        .catch(() => []);
+      if (suggestions.length > 0) setRelated(p.id);
+      else onCreated(p.id);
     } catch (err) {
       setError(asRuleError(err));
     }
+  }
+
+  if (related) {
+    return (
+      <Dialog open onClose={() => onCreated(related)} title={t.gov.lessons.related} description={t.gov.lessons.relatedHint} width={920}>
+        <LessonSuggestions projectId={related} />
+        <div className="flex justify-end gap-2.5">
+          <Button variant="primary" onClick={() => onCreated(related)}>
+            {t.gov.lessons.continue}
+          </Button>
+        </div>
+      </Dialog>
+    );
   }
 
   return (
@@ -215,6 +239,7 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
             <TextField label={t.projects3.endDate} type="date" value={end} onChange={(e) => setEnd(e.target.value)} />
           </div>
         )}
+        <TextField label={t.gov.newProjectTags} hint={t.gov.newProjectTagsHint} value={tags} onChange={(e) => setTags(e.target.value)} />
         {error && <BlockedPanel error={error} />}
         <div className="flex justify-end gap-2.5">
           <Button onClick={onClose}>{t.common.cancel}</Button>

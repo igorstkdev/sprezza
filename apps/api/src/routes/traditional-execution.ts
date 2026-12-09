@@ -73,7 +73,10 @@ export const traditionalExecutionRoutes =
     );
 
     // Riscos
-    app.get<Id>("/:id/risks", (req) => risk.listRisks(db, authOf(req), req.params.id));
+    // Fatia 8a: riscos em todos os tipos; ?order=gut ordena pela matriz GUT.
+    app.get<Id & { Querystring: { order?: string } }>("/:id/risks", (req) =>
+      risk.listRisks(db, authOf(req), req.params.id, req.query.order === "gut" ? "gut" : "default"),
+    );
     app.post<Id>("/:id/risks", async (req, reply) => {
       const r = await risk.createRisk(db, authOf(req), req.params.id, riskInputSchema.parse(req.body));
       return reply.status(201).send(r);

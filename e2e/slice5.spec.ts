@@ -174,6 +174,7 @@ test("TRD-03 RACI com um A por entrega; TRD-12 risco crítico exige dono e plano
   await shoot(page, "02-raci");
 
   // Riscos: score 25 sem dono nem plano é recusado (TRD-12).
+  await tab(page, "Governança").click();
   await tab(page, "Riscos").click();
   await expect(page.getByTestId("risk-review")).toContainText("ainda não foram revisados");
   await page.getByRole("button", { name: "Registrar risco" }).click();

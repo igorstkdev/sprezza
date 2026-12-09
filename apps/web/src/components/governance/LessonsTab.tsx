@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import { PROJECT_PHASES, PROJECT_PHASE_LABELS, type RuleErrorBody } from "@sprezza/shared";
 import { api } from "../../lib/api";
 import { asRuleError } from "../../lib/format";
-import { useLessons, useRefreshTrad, type Lesson } from "../../lib/traditional";
+import { useLessons, useLessonSuggestions, useRefreshGov, type Lesson, type LessonSuggestion } from "../../lib/governance";
 import { t } from "../../i18n/pt-BR";
 import { Button } from "../Button";
 import { BlockedPanel } from "../BlockedPanel";
@@ -18,7 +18,7 @@ const phaseLabel = (p: string) => (PROJECT_PHASE_LABELS as Record<string, string
 
 export function LessonsTab({ projectId }: { projectId: string }) {
   const q = useLessons(projectId);
-  const refresh = useRefreshTrad(projectId);
+  const refresh = useRefreshGov(projectId);
   const toast = useToast();
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [editing, setEditing] = useState<Lesson | "new" | null>(null);
@@ -84,6 +84,15 @@ export function LessonsTab({ projectId }: { projectId: string }) {
       {error && <BlockedPanel error={error} />}
       {q.error && <BlockedPanel error={asRuleError(q.error)} />}
       {q.data && <DataGrid data={q.data} columns={columns} empty={t.trad.lessons.empty} />}
+      <section aria-labelledby="lesson-suggestions-title" className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <h3 id="lesson-suggestions-title" className="m-0 text-body font-semibold">
+            {t.gov.lessons.suggestionsTitle}
+          </h3>
+          <p className="m-0 text-caption text-text-muted">{t.gov.lessons.suggestionsHint}</p>
+        </div>
+        <LessonSuggestions projectId={projectId} />
+      </section>
       {editing && (
         <LessonDialog
           projectId={projectId}
@@ -156,5 +165,57 @@ function LessonDialog({ projectId, lesson, onClose, onSaved }: { projectId: stri
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** FER-07: lições de outros projetos parecidos (mesmo tipo, departamento ou etiquetas). Só lista o que o servidor devolve. */
+export function LessonSuggestions({ projectId }: { projectId: string }) {
+  const q = useLessonSuggestions(projectId);
+  const columns = useMemo<ColumnDef<LessonSuggestion, unknown>[]>(
+    () => [
+      {
+        header: t.gov.lessons.origin,
+        id: "origin",
+        cell: (c) => (
+          <span className="flex flex-col">
+            <span className="num text-text-muted">{c.row.original.projectCode}</span>
+            <span>{c.row.original.projectName}</span>
+          </span>
+        ),
+      },
+      { header: t.trad.lessons.situation, accessorKey: "situation" },
+      { header: t.trad.lessons.recommendation, accessorKey: "recommendation" },
+      {
+        header: t.trad.lessons.tags,
+        id: "tags",
+        cell: (c) => (
+          <span className="flex flex-wrap gap-1">
+            {c.row.original.tags.map((x) => (
+              <StatusPill key={x}>{x}</StatusPill>
+            ))}
+          </span>
+        ),
+      },
+      {
+        header: t.gov.lessons.matchesColumn,
+        id: "matches",
+        cell: (c) => (
+          <span className="flex flex-wrap gap-1">
+            {c.row.original.matches.map((m) => (
+              <StatusPill key={m} tone="accent">
+                {t.gov.lessons.matchLabels[m] ?? m}
+              </StatusPill>
+            ))}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+  return (
+    <>
+      {q.error && <BlockedPanel error={asRuleError(q.error)} />}
+      {q.data && <DataGrid data={q.data} columns={columns} empty={t.gov.lessons.suggestionsEmpty} />}
+    </>
   );
 }

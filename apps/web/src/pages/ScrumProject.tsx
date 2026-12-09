@@ -3,6 +3,7 @@ import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { Button } from "../components/Button";
 import { WarningPanel } from "../components/WarningPanel";
+import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { BacklogTab } from "../components/scrum/BacklogTab";
 import { GoalDodTab } from "../components/scrum/GoalDodTab";
 import { ImpedimentsTab } from "../components/scrum/ImpedimentsTab";
@@ -13,8 +14,8 @@ import { useScrum } from "../lib/scrum";
 import { asRuleError } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "sprint" | "backlog" | "goal" | "impediments" | "members" | "hours";
-const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "members", "hours"];
+type Tab = "sprint" | "backlog" | "goal" | "impediments" | "governance" | "members" | "hours";
+const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "governance", "members", "hours"];
 
 /** Projeto Scrum: cabeçalho do time e abas Sprint · Product Backlog · Product Goal e DoD · Impedimentos · Membros · Horas. Só exibe e chama a API. */
 export function ScrumProject({ projectId }: { projectId: string }) {
@@ -88,6 +89,7 @@ export function ScrumProject({ projectId }: { projectId: string }) {
         {o && tab === "backlog" && <BacklogTab projectId={projectId} overview={o} />}
         {o && tab === "goal" && <GoalDodTab projectId={projectId} overview={o} />}
         {o && tab === "impediments" && <ImpedimentsTab projectId={projectId} overview={o} />}
+        {tab === "governance" && <GovernanceTab projectId={projectId} projectType="scrum" />}
         {tab === "members" && <MembersPanel projectId={projectId} roles={["developer"]} />}
         {tab === "hours" && <ProjectHours projectId={projectId} />}
       </div>

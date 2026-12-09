@@ -9,11 +9,12 @@ import {
   ISSUE_PRIORITY_LABELS,
   ISSUE_STATUSES,
   ISSUE_STATUS_LABELS,
+  type ProjectType,
   type RuleErrorBody,
 } from "@sprezza/shared";
 import { api } from "../../lib/api";
 import { asRuleError, fmtDate } from "../../lib/format";
-import { useIssues, useRefreshTrad, useRisks, useSchedule, type Issue } from "../../lib/traditional";
+import { useIssues, useLinkableTasks, useRefreshGov, useRisks, type GovOrder, type Issue, type Ishikawa } from "../../lib/governance";
 import { t } from "../../i18n/pt-BR";
 import type { Person } from "../../pages/PersonsPage";
 import { Button } from "../Button";
@@ -23,14 +24,32 @@ import { Dialog } from "../Dialog";
 import { SelectField, TextAreaField, TextField } from "../TextField";
 import { StatusPill } from "../StatusPill";
 import { useToast } from "../Toast";
+import { GutCell, GutDialog, OrderToggle } from "./GutDialog";
+import { IshikawaPanel } from "./IshikawaPanel";
 
 const PRIORITY_TONE = { low: "neutral", medium: "accent", high: "warn", critical: "critical" } as const;
 
-export function IssuesTab({ projectId }: { projectId: string }) {
-  const q = useIssues(projectId);
-  const refresh = useRefreshTrad(projectId);
+export function IssuesTab({ projectId, projectType }: { projectId: string; projectType: ProjectType }) {
+  const [order, setOrder] = useState<GovOrder>("default");
+  const q = useIssues(projectId, order);
+  const refresh = useRefreshGov(projectId);
   const toast = useToast();
   const [editing, setEditing] = useState<Issue | "new" | null>(null);
+  const [gutFor, setGutFor] = useState<Issue | null>(null);
+  const [ishikawaId, setIshikawaId] = useState<string | null>(null);
+  const [error, setError] = useState<RuleErrorBody | null>(null);
+
+  async function openIshikawa(issue: Issue) {
+    try {
+      const created = await api<Ishikawa>("POST", `/api/projects/${projectId}/ishikawa`, { issueId: issue.id });
+      setError(null);
+      toast(t.gov.ishikawa.opened);
+      refresh();
+      setIshikawaId(created.id);
+    } catch (e) {
+      setError(asRuleError(e));
+    }
+  }
 
   const columns = useMemo<ColumnDef<Issue, unknown>[]>(
     () => [
@@ -42,6 +61,16 @@ export function IssuesTab({ projectId }: { projectId: string }) {
           <span className="flex items-center gap-2">
             {c.row.original.title}
             {c.row.original.kind === "impediment" && <StatusPill>{ISSUE_KIND_LABELS.impediment}</StatusPill>}
+            {c.row.original.ishikawaSuggestion && !c.row.original.ishikawaId && (
+              <>
+                <StatusPill tone="warn">
+                  {c.row.original.ishikawaSuggestion === "critical" ? t.gov.issues.suggestCritical : t.gov.issues.suggestRepeated}
+                </StatusPill>
+                <Button size="sm" variant="ghost" onClick={() => void openIshikawa(c.row.original)}>
+                  {t.gov.issues.openIshikawa}
+                </Button>
+              </>
+            )}
           </span>
         ),
       },
@@ -50,6 +79,7 @@ export function IssuesTab({ projectId }: { projectId: string }) {
         accessorKey: "priority",
         cell: (c) => <StatusPill tone={PRIORITY_TONE[c.row.original.priority]}>{ISSUE_PRIORITY_LABELS[c.row.original.priority]}</StatusPill>,
       },
+      { header: () => <span className="block text-right">{t.gov.gut.column}</span>, id: "gut", cell: (c) => <GutCell gut={c.row.original.gut} /> },
       { header: t.trad.issues.status, accessorKey: "status", cell: (c) => ISSUE_STATUS_LABELS[c.row.original.status] },
       { header: t.trad.issues.owner, accessorKey: "ownerName", cell: (c) => c.row.original.ownerName ?? <span className="text-text-muted">{t.trad.issues.noOwner}</span> },
       { header: t.trad.issues.dueDate, accessorKey: "dueDate", cell: (c) => <span className="num">{c.row.original.dueDate ? fmtDate(c.row.original.dueDate) : "—"}</span> },
@@ -65,7 +95,15 @@ export function IssuesTab({ projectId }: { projectId: string }) {
         header: () => <span className="sr-only">{t.common.actions}</span>,
         id: "actions",
         cell: (c) => (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1">
+            {c.row.original.ishikawaId && (
+              <Button size="sm" variant="ghost" onClick={() => setIshikawaId(c.row.original.ishikawaId)} aria-label={`${t.gov.issues.viewIshikawa}: ${c.row.original.code}`}>
+                {t.gov.issues.viewIshikawa}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" onClick={() => setGutFor(c.row.original)} aria-label={`${t.gov.gut.action}: ${c.row.original.code}`}>
+              {t.gov.gut.action}
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setEditing(c.row.original)} aria-label={`${t.trad.issues.edit}: ${c.row.original.code}`}>
               {t.common.edit}
             </Button>
@@ -80,17 +118,37 @@ export function IssuesTab({ projectId }: { projectId: string }) {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="m-0 text-subtitle">{t.trad.issues.title}</h2>
-        <Button variant="primary" onClick={() => setEditing("new")}>
-          <Plus size={16} strokeWidth={1.5} aria-hidden />
-          {t.trad.issues.add}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <OrderToggle value={order} onChange={setOrder} />
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            <Plus size={16} strokeWidth={1.5} aria-hidden />
+            {t.trad.issues.add}
+          </Button>
+        </div>
       </div>
       <p className="m-0 text-caption text-text-muted">{t.trad.issues.hint}</p>
+      {error && <BlockedPanel error={error} />}
       {q.error && <BlockedPanel error={asRuleError(q.error)} />}
       {q.data && <DataGrid data={q.data} columns={columns} empty={t.trad.issues.empty} />}
+      {gutFor && (
+        <GutDialog
+          projectId={projectId}
+          entityType="issue"
+          entityId={gutFor.id}
+          label={`${gutFor.code} · ${gutFor.title}`}
+          gut={gutFor.gut}
+          onClose={() => setGutFor(null)}
+          onSaved={() => {
+            toast(t.gov.gut.saved);
+            refresh();
+          }}
+        />
+      )}
+      {ishikawaId && <IshikawaPanel projectId={projectId} projectType={projectType} ishikawaId={ishikawaId} onClose={() => setIshikawaId(null)} />}
       {editing && (
         <IssueDialog
           projectId={projectId}
+          projectType={projectType}
           issue={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -103,10 +161,10 @@ export function IssuesTab({ projectId }: { projectId: string }) {
   );
 }
 
-function IssueDialog({ projectId, issue, onClose, onSaved }: { projectId: string; issue: Issue | null; onClose: () => void; onSaved: () => void }) {
+function IssueDialog({ projectId, projectType, issue, onClose, onSaved }: { projectId: string; projectType: ProjectType; issue: Issue | null; onClose: () => void; onSaved: () => void }) {
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
   const risks = useRisks(projectId);
-  const schedule = useSchedule(projectId);
+  const tasks = useLinkableTasks(projectId, projectType);
   const [f, setF] = useState({
     title: issue?.title ?? "",
     kind: issue?.kind ?? "issue",
@@ -139,7 +197,7 @@ function IssueDialog({ projectId, issue, onClose, onSaved }: { projectId: string
       resolution: f.resolution || null,
       category: f.category || null,
       riskId: f.riskId || null,
-      taskId: f.taskId || null,
+      taskId: projectType === "scrum" ? null : f.taskId || null,
       transferredTo: f.status === "transferred" ? f.transferredTo || null : null,
     };
     try {
@@ -174,7 +232,7 @@ function IssueDialog({ projectId, issue, onClose, onSaved }: { projectId: string
         </div>
         <TextAreaField label={t.trad.issues.impact} value={f.impact} onChange={set("impact")} />
         <TextAreaField label={t.trad.issues.resolution} value={f.resolution} onChange={set("resolution")} />
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`grid grid-cols-1 gap-3 ${projectType === "scrum" ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
           <TextField label={t.trad.issues.category} value={f.category} onChange={set("category")} />
           <SelectField
             label={t.trad.issues.risk}
@@ -182,15 +240,14 @@ function IssueDialog({ projectId, issue, onClose, onSaved }: { projectId: string
             onChange={set("riskId")}
             options={[{ value: "", label: t.trad.issues.noLink }, ...(risks.data?.risks ?? []).map((r) => ({ value: r.id, label: `${r.code} · ${r.title}` }))]}
           />
-          <SelectField
-            label={t.trad.issues.task}
-            value={f.taskId}
-            onChange={set("taskId")}
-            options={[
-              { value: "", label: t.trad.issues.noLink },
-              ...(schedule.data?.tasks ?? []).filter((x) => x.status !== "cancelled").map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` })),
-            ]}
-          />
+          {projectType !== "scrum" && (
+            <SelectField
+              label={t.trad.issues.task}
+              value={f.taskId}
+              onChange={set("taskId")}
+              options={[{ value: "", label: t.trad.issues.noLink }, ...tasks.map((x) => ({ value: x.id, label: `${x.code} · ${x.name}` }))]}
+            />
+          )}
         </div>
         {error && <BlockedPanel error={error} />}
         <div className="flex justify-end gap-2.5">

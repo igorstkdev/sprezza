@@ -4,6 +4,7 @@ import type { HealthLevel, ProjectInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { textArray } from "../lib/format.js";
 import { evaluateOverload } from "./allocation-service.js";
 import { createScrum } from "./scrum-service.js";
 import { evaluateOverdue, orgToday, recomputeSimpleHealth } from "./simple-rules-service.js";
@@ -192,9 +193,9 @@ export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
       ]);
     }
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into project (code, name, type, manager_person_id, department, description, start_date, end_date)
+      sql`insert into project (code, name, type, manager_person_id, department, description, start_date, end_date, tags)
           values (${input.code}, ${input.name}, ${input.type}, ${responsible}, ${input.department ?? null},
-                  ${input.description ?? null}, ${input.startDate ?? null}, ${input.endDate ?? null})
+                  ${input.description ?? null}, ${input.startDate ?? null}, ${input.endDate ?? null}, ${textArray(input.tags)})
           returning id`,
     );
     const id = r.rows[0]!.id;
@@ -221,9 +222,10 @@ function createTraditional(db: Db, auth: AuthCtx, input: ProjectInput) {
     await assertActivePerson(tx, manager!, "Gerente do projeto");
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into project (code, name, type, phase, sponsor_person_id, manager_person_id, department,
-                               description, start_date, end_date)
+                               description, start_date, end_date, tags)
           values (${input.code}, ${input.name}, ${input.type}, 'initiation', ${input.sponsorPersonId!}, ${manager!},
-                  ${input.department ?? null}, ${input.description ?? null}, ${input.startDate!}, ${input.endDate ?? null})
+                  ${input.department ?? null}, ${input.description ?? null}, ${input.startDate!}, ${input.endDate ?? null},
+                  ${textArray(input.tags)})
           returning id`,
     );
     const id = r.rows[0]!.id;

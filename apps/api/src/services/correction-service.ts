@@ -37,7 +37,19 @@ export const CORRECTABLE: Record<string, Correctable> = {
     data: ["name", "responsible_person_id", "notes", "actual_start", "actual_finish"],
     state: ["status", "percent_complete", "kind", "wbs_node_id", "rework_of_task_id", "simple_status_id", "last_progress_on"],
   },
+  // Fatia 8a: decisão gerada por CR (FER-04) só muda por correção; o vínculo com a CR e o projeto são estado.
+  decision: {
+    data: ["title", "context", "options", "decision", "rationale", "decided_by", "decided_on", "impact"],
+    state: ["code", "project_id", "change_request_id", "gate_id"],
+  },
+  stakeholder: {
+    data: ["organization", "interest", "influence", "engagement_strategy"],
+    state: ["project_id", "person_id", "external_name"],
+  },
 };
+
+/** Colunas jsonb corrigíveis. */
+const JSONB_COLUMNS: Record<string, readonly string[]> = { decision: ["options"] };
 
 /** Campos do plano: depois da baseline só mudam por change request (TRD-05). */
 const PLANNED: Record<string, readonly string[]> = {
@@ -97,7 +109,12 @@ export async function correctRecord(
     const table = sql.identifier(input.entityType);
     // Decisão do Igor (03/12/2026): sem nenhum valor diferente do atual, nada a corrigir.
     // A comparação é no banco, no tipo da coluna (40 e 40.00 são o mesmo valor).
-    const diffs = fields.map((f) => sql`${sql.identifier(f)} is distinct from ${sql.param(input.changes[f])}`);
+    // Colunas jsonb (decision.options) vão como JSON; o driver mandaria um array JS como array do Postgres.
+    const valueOf = (f: string) =>
+      JSONB_COLUMNS[input.entityType]?.includes(f)
+        ? sql`${JSON.stringify(input.changes[f])}::jsonb`
+        : sql`${sql.param(input.changes[f])}`;
+    const diffs = fields.map((f) => sql`${sql.identifier(f)} is distinct from ${valueOf(f)}`);
     const cur = await tx.execute<{ changed: boolean } & Record<string, unknown>>(
       sql`select (${sql.join(diffs, sql` or `)}) as changed from ${table}
           where id = ${input.entityId} and archived_at is null for update`,
@@ -145,7 +162,7 @@ export async function correctRecord(
     }
 
     await setAuditTag(tx, "correction", reason);
-    const sets = fields.map((f) => sql`${sql.identifier(f)} = ${sql.param(input.changes[f])}`);
+    const sets = fields.map((f) => sql`${sql.identifier(f)} = ${valueOf(f)}`);
     const r = await tx.execute(
       sql`update ${table} set ${sql.join(sets, sql`, `)}
           where id = ${input.entityId} and archived_at is null returning id`,

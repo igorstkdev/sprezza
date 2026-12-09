@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Fatia em andamento: **8 — Ferramentas de gestão**, ainda não iniciada
-- Última sessão: 08/12/2026 — fatia 7 (Híbrido) concluída, revisada pelo spec-reviewer e com os achados corrigidos
+- Fatia em andamento: **8b — Ferramentas de gestão II** (documentos com versões/FER-05, tabela `gate` com evidência, anexo de despesa, Project Model Canvas), ainda não iniciada
+- Última sessão: 08/12/2026 — fatia 8a (Ferramentas de gestão I) concluída, revisada pelo spec-reviewer e com os achados corrigidos
 
 ## Fatias
 
@@ -19,7 +19,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 5b | Tradicional II (aceite, G3, G4, encerramento) | Concluída | TRD-10, 13, 14, 15 | 176 testes (+ 2 `test.todo`) + e2e `slice5b.spec.ts` (20 fluxos no total). Ver pendências da fatia 5b |
 | 6 | Scrum | Concluída | SCR-01 a 21 · USR-06 (PO/SM) | 207 testes (+ 1 `test.todo`) + e2e `slice6.spec.ts` (27 fluxos no total). Ver pendências e perguntas da fatia 6 |
 | 7 | Híbrido | Concluída | HIB-01 a 06 | 233 testes (+ 1 `test.todo`; 26 do Híbrido) + e2e `slice7.spec.ts` (30 fluxos no total). Ver pendências da fatia 7 |
-| 8 | Ferramentas de gestão | Não iniciada | — | |
+| 8a | Ferramentas de gestão I (registros, Ishikawa, GUT, vínculos) | Concluída | FER-01, 02, 03, 04, 06, 07 | 258 testes (+ 1 `test.todo`; 25 FER) + e2e `slice8.spec.ts` (33 fluxos no total). Ver pendências da fatia 8a |
+| 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Não iniciada | FER-05 | |
 | 9 | Saúde, alertas, painel do PMO | Não iniciada | — | |
 | 10 | Notificações e automações | Não iniciada | — | |
 | 11 | Quadro Operacional | Não iniciada | — | |
@@ -269,6 +270,22 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - Time do pacote: pessoas precisam ser membros do projeto (qualquer papel); PO ≠ SM e nenhum dos dois é Developer (SCR-01). O PO/SM do pacote não vira linha em `project_member`.
 - O PMO trocando PO/SM depois da 1ª sprint grava `method_action` com o motivo.
 
+## Fatia 8a — o que foi feito
+
+- **Banco:** `0018` (Drizzle) cria `decision` (DEC-nnn; índice único de uma decisão por CR), `stakeholder` (check pessoa XOR nome externo; interesse e influência 1–5), `ishikawa` (+ `action_description` e `closed_at`; um por issue; check `ishikawa_closed_complete` = FER-03 no banco) e `gut_score` (score gerado G×U×T; único por entidade) e os enums `ishikawa_status` e `gut_entity`. A `0019` aplica `apply_business_table` nas quatro e cria o trigger `ishikawa_closed_final` (análise fechada não muda).
+- **Acesso comum** (`governance-service.ts`): `governanceReadable` (USR-05, qualquer tipo) e `governanceEditor` (PMO, Gerente/Responsável ou membro; Leitor nunca; projeto encerrado recusa). Riscos, issues e lições passaram a usá-lo; a revisão de riscos (TRD-03) continua só no Tradicional/Híbrido.
+- **Serviços:**
+  - `risk-service`: FER-01 (`occurrenceIssue` obrigatório ao passar para ocorrido; a issue nasce na mesma transação com `risk_id` e a categoria do risco; TRD-13 recusa a marcação inteira); DTO com `gut` e `linkedIssues`; `?order=gut`.
+  - `issue-service`: `insertIssue` reutilizável; FER-02 (`ishikawaSuggestion` = critical/repeated, `ishikawaId`); GUT; `?order=gut`; FER-07 `lessonSuggestions`.
+  - `scrum-service`: impedimento ganhou categoria (conta na FER-02) e a sugestão de Ishikawa.
+  - Novos: `decision-service` (manual + `recordChangeRequestDecision` chamado na aprovação e na rejeição da CR, FER-04), `stakeholder-service`, `ishikawa-service` (FER-03), `gut-service`.
+  - Criação de projeto aceita `tags` (Simples, Tradicional, Scrum); `textArray` foi para `lib/format.ts`.
+  - Correção de registro aceita `decision` (inclusive `options` em jsonb) e `stakeholder`.
+- **Rotas** em `routes/governance.ts`: `/decisions`, `/stakeholders`, `/ishikawa` (+ `/close`), `/gut`, `/lesson-suggestions`. `/risks`, `/issues` e `/lessons` mantêm os caminhos, agora em todos os tipos.
+- **Web:** aba "Governança" no Simples, Scrum, Tradicional e Híbrido, com sub-abas Riscos, Issues, Decisões, Partes interessadas e Lições (Riscos, Issues e Lições saíram da barra principal do Tradicional). `components/governance/`: `OccurredDialog` (FER-01), selo FER-02 com "Abrir Ishikawa", `IshikawaPanel` (6M em grade, até 5 porquês), `GutDialog` e alternador Prioridade/GUT, `DecisionsTab` (selo "Gerada pela CR", sem editar), `StakeholdersTab` (pessoa ou externa + matriz poder × interesse), painel "Lições de outros projetos" e diálogo "Lições relacionadas" ao criar projeto (campo Etiquetas). Hooks em `lib/governance.ts`. Capturas claro/escuro em `docs/design/capturas-fatia8/`.
+- **Testes:** `FER.rules.test.ts` (25 testes) + e2e `slice8.spec.ts` (3 fluxos: risco ocorrido → issue → Ishikawa recusado e fechado → decisão → lição sugerida em projeto parecido). `slice5` e `slice5b` entram nas abas pela Governança.
+- **Revisão do spec-reviewer (08/12/2026):** FER-01, 02, 03, 04, 06 e 07 OK, sem achado alto, sem contorno por outra rota. Corrigido: correção de `decision.options` (jsonb) daria 500; faltavam testes de Leitor, quem é de fora e projeto encerrado em Ishikawa, GUT, issue e lição, e de Ishikawa com issue de outro projeto. Também corrigido no e2e: o aviso de revisão de riscos (TRD-03) aparecia no Simples.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -369,6 +386,15 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 08/12/2026 | Entrega aceita ou cancelada deixa o pacote ágil dela somente leitura: backlog, sprints e DoD recusam escrita (teste "HIB-05 aceite é final") |
 | 08/12/2026 | Quem está no time de um pacote ágil não é arquivado do projeto pela tela de Membros enquanto não sair do time do pacote (teste "Membros: quem está no time do pacote") |
 | 08/12/2026 | Horas no pacote ágil só em item da sprint em andamento do pacote; a tarefa-bloco não recebe apontamento nem avanço digitado; o custo entra no AC do projeto |
+| 08/12/2026 | Fatia 8 dividida: 8a = registros de governança em todos os tipos, decisões, partes interessadas, Ishikawa, GUT, FER-01/02/03/04/06/07; 8b = documentos com versões (FER-05), tabela `gate` com evidência, anexo de despesa, Project Model Canvas |
+| 08/12/2026 | Riscos, issues, decisões, lições e partes interessadas em todos os tipos; editam PMO, Gerente/Responsável e membros (Leitor nunca); no Scrum, membros = PO, SM e Developers; projeto encerrado é somente leitura |
+| 08/12/2026 | TRD-12 e TRD-13 valem em todos os tipos de projeto |
+| 08/12/2026 | FER-01: marcar o risco como ocorrido pede os dados da issue (pré-preenchidos: título do risco, dono, prazo, prioridade alta ou crítica se o risco era crítico); TRD-13 vale |
+| 08/12/2026 | FER-02: conta issues e impedimentos não arquivados do projeto com a mesma categoria (sem diferença de maiúsculas/espaços), em qualquer status; a sugestão aparece na issue crítica ou da 3ª em diante, até existir Ishikawa dela; não grava alerta |
+| 08/12/2026 | FER-03: a ação é texto (coluna `action_description`) + responsável + prazo, com tarefa do projeto opcional |
+| 08/12/2026 | FER-04: decisões manuais pelos mesmos papéis dos registros; decisão gerada por CR não é editada nem arquivada (só correção do PMO) |
+| 08/12/2026 | FER-07: lições são base da empresa (a sugestão mostra lição de projeto que o usuário não vê); aparecem depois de criar o projeto e num painel da aba Lições; ordem = critérios em comum (tipo, departamento, etiquetas), depois a mais recente |
+| 08/12/2026 | Telas: aba "Governança" em todos os tipos, com sub-abas Riscos, Issues, Decisões, Partes interessadas e Lições |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -450,6 +476,14 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
   - Na grade, as últimas colunas (%, Depois de, Observação) ficam na rolagem horizontal em telas de até ~1440 px.
   - A grade esconde ações só pelo perfil global, não pelo papel no projeto: o Leitor vê os controles e recebe o BlockedPanel.
   - `POST /import` devolve `adjusted` como contagem, não como lista.
+- Fatia 8a:
+  - Fatia 8b: documentos com versões (FER-05, até 50 MB em disco no A:), tabela `gate` com `evidence_document_ids` (pendência da 5b), anexo de despesa (pendência da 5a), Project Model Canvas → rascunho do TAP. `decision.gate_id` existe sem FK, à espera da tabela `gate`.
+  - A GUT aceita só risco e issue (o cartão do Quadro Operacional entra na fatia 11); aceita também impedimento, que nenhuma tela lista para pontuar.
+  - `rejectChangeRequest` não confere projeto ativo (a aprovação confere); na prática o G3 já exige CR decidida antes do Encerramento.
+  - O código ISS-nnn do impedimento (`createImpediment`) é gerado sem o lock do projeto usado por `nextProjectCode`; corrida teórica com a criação de issue daria 500 pelo índice único.
+  - O PMO não registra impedimento (SCR-18: Scrum Team), embora registre os demais registros de governança.
+  - Num risco novo já criado como "Ocorrido", a tela sugere prioridade Alta para a issue (não sabe ainda se o risco é crítico); na edição usa o `critical` do servidor.
+  - Ishikawa em grade das 6 categorias (sem desenho de espinha de peixe). Notificações de issue/risco (§9.2) na fatia 10; dimensões Riscos e Issues da saúde na fatia 9.
 - Fatia 7:
   - CR `cancel_deliverable` cancela também a tarefa-bloco; o escopo fica somente leitura, mas não é arquivado.
   - Sem teste de `startSprint` com PO/SM faltando (só a Planning), nem de HIB-04 com baseline v3+.

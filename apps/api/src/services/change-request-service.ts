@@ -16,7 +16,9 @@
 //     (ou o PMO) cria e submete; o impacto é recalculado ao editar e congelado ao submeter;
 //   - o patrocinador também aprova CR abaixo do limite;
 //   - aprovar e rejeitar exigem nota de decisão e são `method_action` auditadas;
-//   - CR só existe depois da baseline v1; o registro de Decisão (FER-04) vem na fatia 8.
+//   - CR só existe depois da baseline v1.
+//
+// Fatia 8a: FER-04 — aprovar ou rejeitar grava o registro de Decisão vinculado.
 //
 // Fatia 5b (decisões do Igor, 07/12/2026):
 //   - operação cancel_deliverable (TRD-14): cancela as tarefas abertas da entrega e
@@ -28,6 +30,7 @@ import { PROJECT_PHASE_LABELS, type ChangeRequestInput, type ChangeRequestUpdate
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { recordChangeRequestDecision } from "./decision-service.js";
 import { applyExecutionMode, evaluateSprintsBeyondPackage } from "./hybrid-service.js";
 import { createBaselineVersion } from "./baseline-service.js";
 import { isProjectMember, loadPolicy } from "./policy-service.js";
@@ -467,6 +470,7 @@ export function approveChangeRequest(db: Db, auth: AuthCtx, projectId: string, i
       sql`update change_request set status = 'approved', decided_by = ${auth.userId}, decided_at = now(),
             decision_note = ${note.trim()} where id = ${id}`,
     );
+    await recordChangeRequestDecision(tx, projectId, id, auth.personId);
     await createBaselineVersion(tx, projectId, auth.userId, id);
     await setAuditTag(tx, null, null);
     await recomputeForecast(tx, projectId, await orgToday(tx));
@@ -488,6 +492,7 @@ export function rejectChangeRequest(db: Db, auth: AuthCtx, projectId: string, id
       sql`update change_request set status = 'rejected', decided_by = ${auth.userId}, decided_at = now(),
             decision_note = ${note.trim()} where id = ${id}`,
     );
+    await recordChangeRequestDecision(tx, projectId, id, auth.personId);
     await setAuditTag(tx, null, null);
     return getCr(tx, auth, a, id);
   });

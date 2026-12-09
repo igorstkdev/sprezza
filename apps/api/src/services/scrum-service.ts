@@ -23,8 +23,9 @@ import {
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
-import { pgUuidArray } from "../lib/format.js";
+import { pgUuidArray, textArray } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
+import { ishikawaSuggestionColumn } from "./issue-service.js";
 import { assertActivePerson, insertedSummary, visibleTo } from "./project-service.js";
 
 export type ScrumRole = "po" | "sm" | "dev";
@@ -214,9 +215,9 @@ export function createScrum(db: Db, auth: AuthCtx, input: ProjectInput) {
     await assertActivePerson(tx, sm, "Scrum Master");
     for (const d of devs) await assertActivePerson(tx, d, "Developer");
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
-      sql`insert into project (code, name, type, department, description, start_date, end_date)
+      sql`insert into project (code, name, type, department, description, start_date, end_date, tags)
           values (${input.code}, ${input.name}, 'scrum', ${input.department ?? null}, ${input.description ?? null},
-                  ${input.startDate ?? null}, ${input.endDate ?? null})
+                  ${input.startDate ?? null}, ${input.endDate ?? null}, ${textArray(input.tags)})
           returning id`,
     );
     const id = r.rows[0]!.id;
@@ -505,6 +506,10 @@ export interface ImpedimentDto {
   backlogItemId: string | null;
   backlogItemCode: string | null;
   createdAt: string;
+  /** Fatia 8a: categoria (conta para a FER-02) e sugestão de Ishikawa. */
+  category: string | null;
+  ishikawaSuggestion: "critical" | "repeated" | null;
+  ishikawaId: string | null;
 }
 
 export async function selectImpediments(tx: Tx, scopeId: string, where = sql``): Promise<ImpedimentDto[]> {
@@ -512,10 +517,12 @@ export async function selectImpediments(tx: Tx, scopeId: string, where = sql``):
     sql`select i.id, i.code, i.kind::text as kind, i.title, i.description, i.priority::text as priority,
           i.status::text as status, i.owner_person_id as "ownerPersonId", pe.name as "ownerName",
           i.due_date::text as "dueDate", i.resolution, i.sprint_id as "sprintId",
-          i.backlog_item_id as "backlogItemId", b.code as "backlogItemCode", i.created_at as "createdAt"
+          i.backlog_item_id as "backlogItemId", b.code as "backlogItemCode", i.created_at as "createdAt",
+          i.category, ${ishikawaSuggestionColumn}, ik.id as "ishikawaId"
         from issue i
         left join person pe on pe.id = i.owner_person_id
         left join backlog_item b on b.id = i.backlog_item_id
+        left join ishikawa ik on ik.issue_id = i.id and ik.archived_at is null
         where i.agile_scope_id = ${scopeId} and i.kind = 'impediment' and i.archived_at is null ${where}
         order by i.code`,
   );
@@ -571,10 +578,10 @@ export function createImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, inp
     const sprintId = input.sprintId ?? open.rows[0]?.id ?? null;
     const r = await tx.execute<{ id: string } & Record<string, unknown>>(
       sql`insert into issue (project_id, code, kind, title, description, priority, owner_person_id, due_date, sprint_id,
-                             backlog_item_id, agile_scope_id)
+                             backlog_item_id, agile_scope_id, category)
           values (${a.projectId}, ${code}, 'impediment', ${input.title}, ${input.description ?? null}, ${input.priority},
                   ${input.ownerPersonId ?? a.smId}, ${input.dueDate ?? null}, ${sprintId}, ${input.backlogItemId ?? null},
-                  ${a.scopeId})
+                  ${a.scopeId}, ${input.category?.trim() || null})
           returning id`,
     );
     return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${r.rows[0]!.id}`))[0]!;
@@ -596,6 +603,7 @@ export function updateImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, id:
       ownerPersonId: input.ownerPersonId !== undefined ? input.ownerPersonId ?? null : cur.ownerPersonId,
       dueDate: input.dueDate !== undefined ? input.dueDate ?? null : cur.dueDate,
       resolution: input.resolution !== undefined ? input.resolution ?? null : cur.resolution,
+      category: input.category !== undefined ? input.category?.trim() || null : cur.category,
     };
     // Decisão do Igor (07/12/2026): o time registra; só o SM resolve ou fecha.
     if (next.status !== cur.status && (next.status === "resolved" || next.status === "closed")) {
@@ -611,7 +619,7 @@ export function updateImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, id:
     await tx.execute(
       sql`update issue set title = ${next.title}, description = ${next.description}, priority = ${next.priority},
             status = ${next.status}, owner_person_id = ${next.ownerPersonId}, due_date = ${next.dueDate},
-            resolution = ${next.resolution} where id = ${id}`,
+            resolution = ${next.resolution}, category = ${next.category} where id = ${id}`,
     );
     return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${id}`))[0]!;
   });
