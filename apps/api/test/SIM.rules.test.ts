@@ -305,10 +305,10 @@ describe("SIM-03 tarefa vencida e não concluída gera alerta", () => {
     const tomorrow = await orgToday(orgId, 1);
     const { task } = await newTask(colab, projectId, { name: "Vence hoje", plannedStart: today, plannedFinish: today });
     expect(await openAlert(orgId, task.id)).toHaveLength(0);
-    await runDailySweep(sweepDb, { today: tomorrow });
+    await runDailySweep(sweepDb, { today: tomorrow, orgIds: [orgId] });
     expect(await openAlert(orgId, task.id)).toHaveLength(1);
     // A varredura é idempotente: rodar de novo não abre outro.
-    await runDailySweep(sweepDb, { today: tomorrow });
+    await runDailySweep(sweepDb, { today: tomorrow, orgIds: [orgId] });
     expect(await openAlert(orgId, task.id)).toHaveLength(1);
   });
 
@@ -364,7 +364,7 @@ describe("SIM-04 saúde por prazo (sem EVM)", () => {
     const today = await orgToday(orgId);
     await newTask(mgr, projectId, { name: "Vence hoje", plannedStart: today, plannedFinish: today });
     expect(await health(mgr, projectId)).toMatchObject({ schedule: "green" });
-    await runDailySweep(sweepDb, { today: await orgToday(orgId, 1) });
+    await runDailySweep(sweepDb, { today: await orgToday(orgId, 1), orgIds: [orgId] });
     expect(await health(mgr, projectId)).toMatchObject({ schedule: "red" });
   });
 

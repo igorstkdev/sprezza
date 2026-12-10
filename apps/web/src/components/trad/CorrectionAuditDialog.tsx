@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
-import { asRuleError } from "../../lib/format";
+import { asRuleError, auditActor } from "../../lib/format";
 import { t } from "../../i18n/pt-BR";
 import type { SchedTask } from "../../lib/traditional";
 import { Button } from "../Button";
@@ -16,6 +16,8 @@ interface AuditEntry {
   after: Record<string, unknown> | null;
   reason: string | null;
   actorName: string | null;
+  /** AUT-03: escrita feita por automação. */
+  automationName?: string | null;
   occurredAt: string;
 }
 
@@ -40,7 +42,7 @@ export function CorrectionAuditDialog({ projectId, task, onClose }: { projectId:
       {q.data && !entry && <p className="m-0 text-text-muted">{t.trad.exec.auditEmpty}</p>}
       {entry && (
         <div className="flex flex-col gap-3" data-testid="correction-audit">
-          <p className="m-0 text-label text-text-muted">{t.trad.exec.auditBy(entry.actorName ?? "—", new Date(entry.occurredAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</p>
+          <p className="m-0 text-label text-text-muted">{t.trad.exec.auditBy(auditActor(entry), new Date(entry.occurredAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }))}</p>
           {entry.reason && (
             <p className="m-0">
               <span className="text-text-muted">{t.trad.exec.auditReason}: </span>

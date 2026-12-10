@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Próxima fatia: **10 — Notificações e automações da v1** (AUT-01 a 05), ainda não iniciada
-- Última sessão: 09/12/2026 — fatia 9b (painel do PMO, capacidade, previsão Scrum, encerrar/cancelar Scrum) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
+- Próxima fatia: **11 — Quadro Operacional** (§6.2), ainda não iniciada
+- Última sessão: 10/12/2026 — fatia 10 (notificações e automações da v1) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
 
 ## Fatias
 
@@ -23,7 +23,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Concluída | FER-05 | 273 testes (+ 1 `test.todo`; 15 novos em `FER.documents.rules.test.ts`) + e2e `slice8b.spec.ts` (35 fluxos no total). Ver pendências da fatia 8b |
 | 9a | Saúde, alertas, Índice de Aderência | Concluída | §8.1, §8.2, §8.4 · COR-05 · G4 | 314 testes (26 em `HEALTH.rules`, 15 em `HEALTH.lib`; sem `test.todo`) + e2e `slice9a.spec.ts` (37 fluxos no total). Ver pendências da fatia 9a |
 | 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Concluída | §8.3, §8.4 (painel e ranking), §8.5 · §2.6 (ver portfólio) | 343 testes (20 em `PMO.rules`, 9 em `PMO.lib`) + e2e `slice9b.spec.ts` (39 fluxos no total). Ver pendências da fatia 9b |
-| 10 | Notificações e automações | Não iniciada | — | |
+| 10 | Notificações e automações | Concluída | AUT-01 a 05 · §9.2 | 377 testes (24 em `AUT.rules`, 10 em `AUT.lib`) + e2e `slice10.spec.ts` (42 fluxos no total). Ver pendências da fatia 10 |
 | 11 | Quadro Operacional | Não iniciada | — | |
 | 12 | Instalador, backup, licença | Não iniciada | — | |
 
@@ -325,6 +325,16 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
   - o ranking usa o último índice gravado de cada projeto e respeita os filtros;
   - programa com projeto ligado não é arquivado; o PMO pode ligar programa também a projeto encerrado.
 
+## Fatia 10 — o que foi feito
+
+- **Banco:** `0025` (Drizzle) cria `notification`, `notification_pref`, `automation`, `automation_run`, `automation_event` (fila interna do motor) e `org_smtp`. A `0026` refaz `audit_row()` para gravar `actor_automation_id` (de `app.automation_id`) e nunca a senha do SMTP; RLS: cada usuário só lê os seus avisos (a varredura, sem usuário, vê todos); `notification_pref` lida por quem avisa e gravada só pelo dono, com trigger que recusa silenciar aprovação (AUT-05); `automation_run` só INSERT. A `0027` cria `notification_put` (SECURITY DEFINER, restrita à org do contexto: `INSERT ... ON CONFLICT` exigia que a linha passasse na política de leitura). A `0028` audita cada execução de automação.
+- **Contexto:** `withTx` ganhou `automation` (id, chain_id e a cadeia), lido pela auditoria e pelos eventos; `AuthCtx` leva a automação quando a ação é dela.
+- **Serviços:** `notification-service` (`notify` com visibilidade USR-05, exclusão de quem agiu, preferências e dedupe; lista, contador, lidas; preferências), `mail-service` (SMTP do Admin com senha cifrada, fila a cada minuto com até 5 tentativas e espera crescente, e-mail de teste; status report com os indicadores no corpo), `automation-service` (cadastro com AUT-02, lembretes de camada 2, motor: eventos depois do commit, cada automação na sua transação com o `AuthCtx` de quem configurou, permissão conferida de novo na execução, cadeia ≤ 3 com `loop_stopped` + alerta AUT-04 aos PMOs), `automation-events`, `task-signals`, `approval-signals` (CR e gates G1/G2/G4), `notification-sweep` (prazo em X dias, vencida, sprint, Review, issue crítica vencida, aprovações, status report), `status-report-service`. `raiseAlert` passou a avisar o dono (SIM-03 como "tarefa vencida", também ao gestor). Avisos e gatilhos ligados em tarefa (Simples, cronograma, avanço), item de backlog, issue, impedimento, ação da Retro e risco.
+- **Rotas:** `/api/notifications` (lista, `unread-count`, `:id/read`, `read-all`), `/api/me/notification-prefs`, `/api/projects/:id/automations` (GET, POST, PATCH, DELETE), `/api/projects/:id/reminders`, `/api/admin/smtp` (GET, PUT, `test`). A auditoria devolve `automationId` e `automationName`.
+- **Web:** sino no cabeçalho (contador, últimas 8, marcar todas, ver todas), página **Notificações** (status report expansível só com indicadores), **Preferências de notificação** (aprovações aparecem como "Sempre ligado", sem opção), aba **Automações** em todos os tipos (lembretes, lista, nova automação de catálogo fixo, histórico), página **E-mail (SMTP)** só para o Admin; a auditoria mostra "automação X, configurada por Fulano". Arquivos `components/NotificationBell.tsx`, `components/AutomationsTab.tsx`, `pages/NotificationsPage.tsx`, `pages/NotificationPrefsPage.tsx`, `pages/SmtpPage.tsx`, `lib/notifications.ts`, `lib/automations.ts`. Capturas nos dois temas em `docs/design/capturas-fatia10/`.
+- **Testes:** `AUT.lib.test.ts` (catálogo AUT-02, cadeia AUT-04, travas AUT-05, relógio do status report, cifra) e `AUT.rules.test.ts` (AUT-01 por TRD-05, desativado, perfil perdido e ação fora do catálogo; AUT-02; AUT-03 na tarefa e na execução; AUT-04 ciclo e 4º nível; AUT-05 na API e no banco; cada aviso da §9.2; e-mail com SMTP falso e nova tentativa) + e2e `slice10.spec.ts` (sino, preferências, aba Automações). `.env.example` ganhou `SPREZZA_SECRET_KEY`.
+- **Revisão do spec-reviewer (10/12/2026):** sem achado alto. Corrigido: a auditoria na tela identifica a automação; a execução confere de novo se quem configurou ainda gerencia o projeto e vai para `audit_log` (cobre "notificar"); o status report não leva a justificativa da saúde declarada (texto livre); a fila de e-mail ignora usuário inativo; o SMTP sem `secure` não desliga mais o STARTTLS.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -450,6 +460,11 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 09/12/2026 | Portfólio e programa: cadastro simples pelo PMO (nome; programa ligado a portfólio; arquivar) e campo Programa no projeto, usados nos filtros do painel |
 | 09/12/2026 | Aprovadas as escolhas da 9b: Admin não vê o painel (§2.6); "seus projetos" do Gestor = onde é membro; só projetos ativos no painel; no Scrum o gerente é o PO; EAC principal BAC/CPI (sem CPI, AC + (BAC − EV)); capacidade lista quem está alocado nos projetos do painel, com o total em todos os ativos; ranking pelo último índice e com filtros; programa com projeto ligado não é arquivado |
 | 09/12/2026 | Painel do PMO, Scrum e Simples sem baseline/EVM: prazo do Scrum = P85 × término do projeto; Simples = maior término das tarefas abertas × término do projeto; custo = real (horas + despesas) × orçamento, marcado "sem EAC" e fora do total EAC do portfólio |
+| 10/12/2026 | Fatia 10, camada 3 (§9.1 é v2, mas AUT-01/02/04 dependem dela): motor no servidor **sem editor** — gatilho e ações de lista fixa, permissões de quem configurou, auditoria com a origem, cadeia ≤ 3 com alerta ao PMO, recusa de ação que muda estado do método. Editor completo "Quando X, faça Y" fica na v2 |
+| 10/12/2026 | E-mail: o Admin cadastra o SMTP numa tela; envio por fila com nova tentativa; sem SMTP, só o aviso dentro do sistema |
+| 10/12/2026 | AUT-05: só os avisos de aprovação (CR aguardando minha aprovação; gate aguardando o patrocinador) ficam travados; risco crítico e issue crítica vencida podem ser silenciados |
+| 10/12/2026 | Status report semanal: segunda-feira a partir das 8h no fuso da organização, projetos ativos com Patrocinador, no sistema e por e-mail, só com indicadores |
+| 10/12/2026 | Aprovadas as escolhas do plano da fatia 10: "atribuído a mim" = tarefa, ação da Retro, issue e impedimento com dono (item de backlog não ganha responsável); "Sprint Goal em risco" = saúde da sprint não verde a até 2 dias do término (avisa PO, SM e Developers); "Review aguardando" = no dia do término sem Review registrada (SM e PO); gate aguardando = TAP pronto (G1), baseline pronta (G2), termo pronto (G4); prazo em X dias com X = 2 padrão, por projeto (Gerente/Responsável/PO), e cada usuário liga/desliga tipo × canal; tipo extra "alerta aberto para mim" (cobre SIM-03 e HIB-04); só recebe quem vê o projeto; CR ao patrocinador e ao Gerente quando abaixo do limite; AUT-01 testada pela regra do método (TRD-05), por quem foi desativado e por ação fora do catálogo; senha do SMTP cifrada com `SPREZZA_SECRET_KEY` e tabela `org_smtp` |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -510,6 +525,15 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
 ## Pendências
+
+- Fatia 10:
+  - Status report só sai se a varredura rodar na segunda depois das 8h; com o servidor parado na segunda, a semana não é recuperada. Decidir se deve sair no primeiro dia útil seguinte.
+  - A lista de avisos não confere a visibilidade de novo na leitura: quem saiu do projeto continua vendo avisos antigos (inclusive o status report, se era patrocinador).
+  - O motor marca o evento como processado antes de executar; uma queda entre as duas etapas perde o evento (fica sem `automation_run`). Mais de 200 eventos numa escrita ficam para a próxima.
+  - `risk_became_critical` dispara só na escrita do risco, não quando o PMO baixa o limite da política. Importação de cronograma e bloco do Híbrido não avisam "atribuído".
+  - O trigger de AUT-05 tem os tipos de aprovação fixos no SQL; tipo novo exige migração.
+  - Notificação de impedimento do Scrum abre a aba Governança (não a de Impedimentos).
+  - Editor completo de automações (camada 3) fica na v2.
 
 - Fatia 9b:
   - O CPM de previsão (fatia 5a) agenda tarefa não iniciada a partir de hoje, mesmo antes do início do projeto: um Tradicional com início futuro aparece adiantado no painel e no EVM (no teste, 88 dias úteis). Decidir se o não iniciado deve respeitar o início do projeto.

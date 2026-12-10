@@ -33,6 +33,7 @@ import { rankAfter, rankBetween } from "../lib/rank.js";
 import { cpmDates, workdaySeries } from "../lib/workdays.js";
 import { loadCalendar } from "./simple-rules-service.js";
 import { assertPerson, rankFor } from "./task-service.js";
+import { afterTaskWrite, taskSnapshot } from "./task-signals.js";
 import { assertPlanningOpen, tradEditable, tradReadable } from "./traditional-service.js";
 
 const ids = (list: readonly string[]) => sql.join(list.map((i) => sql`${i}::uuid`), sql`, `);
@@ -610,6 +611,7 @@ export function createScheduleTask(db: Db, auth: AuthCtx, projectId: string, inp
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
     const taskId = await insertTask(tx, projectId, input);
+    await afterTaskWrite(tx, projectId, taskId, null);
     return { taskId, schedule: await recomputeAndSelect(tx, projectId) };
   });
 }
@@ -638,7 +640,9 @@ export async function insertTask(
 export function updateScheduleTask(db: Db, auth: AuthCtx, projectId: string, id: string, input: TraditionalTaskUpdate) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await planner(tx, auth, projectId, "edita o cronograma");
+    const before = await taskSnapshot(tx, id);
     await patchTask(tx, projectId, id, input);
+    await afterTaskWrite(tx, projectId, id, before);
     return { taskId: id, schedule: await recomputeAndSelect(tx, projectId) };
   });
 }

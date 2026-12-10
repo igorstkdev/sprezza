@@ -17,6 +17,7 @@ import { RuleError, notFound } from "../lib/errors.js";
 import { rankAfter, rankBetween } from "../lib/rank.js";
 import { syncAgileBlock } from "./hybrid-service.js";
 import { TEAM, assertRole, currentDod, scrumAccess, type ScopeRef, type ScrumAccess } from "./scrum-service.js";
+import { emitAutomationEvent } from "./automation-events.js";
 
 export interface BacklogItemDto {
   id: string;
@@ -133,6 +134,8 @@ export function createItem(db: Db, auth: AuthCtx, projectId: ScopeRef, input: Ba
           returning id`,
     );
     await syncAgileBlock(tx, a);
+    // Fatia 10: gatilho do motor de automações (item criado).
+    await emitAutomationEvent(tx, { projectId: a.projectId, kind: "task_created", entityType: "backlog_item", entityId: r.rows[0]!.id, name: input.title });
     return oneItem(tx, a, r.rows[0]!.id);
   });
 }

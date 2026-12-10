@@ -16,6 +16,7 @@ import { BaselineTab } from "../components/trad/BaselineTab";
 import { PackagesTab } from "../components/trad/PackagesTab";
 import { EvmTab } from "../components/trad/EvmTab";
 import { ExpensesPanel } from "../components/trad/ExpensesPanel";
+import { AutomationsTab } from "../components/AutomationsTab";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { Button } from "../components/Button";
 import { useToast } from "../components/Toast";
@@ -26,8 +27,8 @@ import { useCanEditPlan, useRefreshTrad, useSchedule, useTradProject, useWbs } f
 import { asRuleError, fmtDate } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "canvas" | "charter" | "wbs" | "schedule" | "gantt" | "packages" | "governance" | "raci" | "baseline" | "evm" | "closure" | "members" | "hours";
-const ALL_TABS: Tab[] = ["canvas", "charter", "wbs", "schedule", "gantt", "packages", "governance", "raci", "baseline", "evm", "closure", "members", "hours"];
+type Tab = "canvas" | "charter" | "wbs" | "schedule" | "gantt" | "packages" | "governance" | "raci" | "baseline" | "evm" | "closure" | "members" | "hours" | "automacoes";
+const ALL_TABS: Tab[] = ["canvas", "charter", "wbs", "schedule", "gantt", "packages", "governance", "raci", "baseline", "evm", "closure", "members", "hours", "automacoes"];
 const STEP_PHASES: ProjectPhase[] = ["initiation", "planning", "execution", "closing"];
 const NEXT_PHASE: Partial<Record<ProjectPhase, ProjectPhase>> = { initiation: "planning", planning: "execution", execution: "closing", closing: "closed" };
 
@@ -175,6 +176,7 @@ export function TraditionalProject({ projectId, hybrid = false }: { projectId: s
             <ExpensesPanel projectId={projectId} />
           </>
         )}
+        {tab === "automacoes" && <AutomationsTab projectId={projectId} projectType={hybrid ? "hybrid" : "traditional"} />}
       </div>
     </>
   );

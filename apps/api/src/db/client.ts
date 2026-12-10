@@ -16,6 +16,15 @@ export interface DbContext {
   orgId: string;
   userId?: string | null;
   ip?: string | null;
+  /** Fatia 10: escrita feita por automação (AUT-03) e a cadeia em curso (AUT-04). */
+  automation?: AutomationCtx | null;
+}
+
+export interface AutomationCtx {
+  id: string;
+  chainId: string;
+  /** Automações já executadas nesta cadeia, na ordem, incluindo a atual. */
+  chain: string[];
 }
 
 /**
@@ -28,7 +37,10 @@ export async function withTx<T>(db: Db, ctx: DbContext, fn: (tx: Tx) => Promise<
     await tx.execute(
       sql`select set_config('app.org_id', ${ctx.orgId}, true),
                  set_config('app.user_id', ${ctx.userId ?? ""}, true),
-                 set_config('app.ip', ${ctx.ip ?? ""}, true)`,
+                 set_config('app.ip', ${ctx.ip ?? ""}, true),
+                 set_config('app.automation_id', ${ctx.automation?.id ?? ""}, true),
+                 set_config('app.automation_chain_id', ${ctx.automation?.chainId ?? ""}, true),
+                 set_config('app.automation_chain', ${ctx.automation?.chain.join(",") ?? ""}, true)`,
     );
     return fn(tx);
   });

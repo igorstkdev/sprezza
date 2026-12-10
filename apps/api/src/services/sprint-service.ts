@@ -44,6 +44,7 @@ import {
 } from "./scrum-service.js";
 import { orgToday } from "./simple-rules-service.js";
 import { assertPackageCanSprint, evaluateSprintsBeyondPackage, syncAgileBlock } from "./hybrid-service.js";
+import { notifyAssigned } from "./notification-service.js";
 
 export interface SprintDto {
   id: string;
@@ -533,9 +534,15 @@ export function registerRetro(db: Db, auth: AuthCtx, projectId: ScopeRef, id: st
       toImprove: input.toImprove?.trim() || null,
     });
     for (const act of input.actions) {
-      await tx.execute(
-        sql`insert into retro_action (sprint_id, description, owner_person_id) values (${id}, ${act.description}, ${act.ownerPersonId ?? null})`,
+      const ra = await tx.execute<{ id: string } & Record<string, unknown>>(
+        sql`insert into retro_action (sprint_id, description, owner_person_id) values (${id}, ${act.description}, ${act.ownerPersonId ?? null})
+            returning id`,
       );
+      // Fatia 10 (§9.2): ação da Retro atribuída a mim.
+      await notifyAssigned(tx, {
+        projectId: a.projectId, entityType: "retro_action", entityId: ra.rows[0]!.id, personId: act.ownerPersonId,
+        title: `Ação da Retro atribuída a você: ${act.description}`,
+      });
     }
     return { ...ev, actions: await retroActions(tx, sql`ra.sprint_id = ${id}`) };
   });

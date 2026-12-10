@@ -16,6 +16,7 @@ import { CanvasTab } from "../components/trad/CanvasTab";
 import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { ImportDialog } from "../components/ImportDialog";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
+import { AutomationsTab } from "../components/AutomationsTab";
 import { HealthHeader } from "../components/HealthHeader";
 import { PromoteDialog } from "../components/PromoteDialog";
 import { Dialog } from "../components/Dialog";
@@ -139,8 +140,8 @@ function ProgramDialog({ projectId, current, onClose }: { projectId: string; cur
   );
 }
 
-type Tab = "grid" | "gantt" | "canvas" | "governance" | "members" | "hours";
-const TABS: Tab[] = ["grid", "gantt", "canvas", "governance", "members", "hours"];
+type Tab = "grid" | "gantt" | "canvas" | "governance" | "members" | "hours" | "automacoes";
+const TABS: Tab[] = ["grid", "gantt", "canvas", "governance", "members", "hours", "automacoes"];
 
 /** Projeto Simples: Grade · Gantt · Membros · Horas. Só exibe e chama a API. */
 function SimpleProject({ projectId }: { projectId: string }) {
@@ -153,7 +154,7 @@ function SimpleProject({ projectId }: { projectId: string }) {
   const tasks = useTasks(projectId);
   const statuses = useSimpleStatuses();
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
-  const labels: Record<Tab, string> = { grid: t.simpleTabs.grid, gantt: t.simpleTabs.gantt, canvas: t.simpleTabs.canvas, governance: t.simpleTabs.governance, members: t.simpleTabs.members, hours: t.simpleTabs.hours };
+  const labels: Record<Tab, string> = { grid: t.simpleTabs.grid, gantt: t.simpleTabs.gantt, canvas: t.simpleTabs.canvas, governance: t.simpleTabs.governance, members: t.simpleTabs.members, hours: t.simpleTabs.hours, automacoes: t.simpleTabs.automacoes };
 
   return (
     <>
@@ -201,6 +202,7 @@ function SimpleProject({ projectId }: { projectId: string }) {
         {tab === "governance" && <GovernanceTab projectId={projectId} projectType="simple" />}
         {tab === "members" && <MembersPanel projectId={projectId} />}
         {tab === "hours" && <ProjectHours projectId={projectId} />}
+        {tab === "automacoes" && <AutomationsTab projectId={projectId} projectType="simple" />}
       </div>
       {importing && (
         <ImportDialog

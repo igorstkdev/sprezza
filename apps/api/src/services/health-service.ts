@@ -83,6 +83,16 @@ async function evmLevels(tx: Tx, projectId: string, today: string, cal: WorkCale
 
 /** Sprint em andamento de cada escopo ágil do projeto; a pior vale. */
 async function sprintHealth(tx: Tx, projectId: string, today: string): Promise<HealthLevel> {
+  const levels = (await sprintLevels(tx, projectId, today)).map((x) => x.level);
+  return levels.length ? worstLevel(levels) : "n_a";
+}
+
+/** Saúde de cada sprint em andamento (também usada pelo aviso "Sprint Goal em risco", fatia 10). */
+export async function sprintLevels(
+  tx: Tx,
+  projectId: string,
+  today: string,
+): Promise<{ id: string; scopeId: string; endDate: string; level: HealthLevel }[]> {
   const r = await tx.execute<{
     id: string; scopeId: string; startDate: string; endDate: string; estimation: string | null;
   } & Record<string, unknown>>(
@@ -92,7 +102,7 @@ async function sprintHealth(tx: Tx, projectId: string, today: string): Promise<H
         where a.project_id = ${projectId} and a.archived_at is null and s.archived_at is null and s.state = 'active'
           and s.start_date is not null and s.end_date is not null`,
   );
-  const levels: HealthLevel[] = [];
+  const levels: { id: string; scopeId: string; endDate: string; level: HealthLevel }[] = [];
   for (const sp of r.rows) {
     const unit = (sp.estimation ?? "points") === "none" ? "items" : ((sp.estimation ?? "points") as "points" | "hours");
     const { total, days } = await burndownSeries(tx, sp, unit, today);
@@ -104,16 +114,19 @@ async function sprintHealth(tx: Tx, projectId: string, today: string): Promise<H
             and (i.agile_scope_id = ${sp.scopeId} or i.sprint_id = ${sp.id})
             and ${today}::date - (i.created_at at time zone o.timezone)::date > ${HEALTH_THRESHOLDS.impedimentDays}::int`,
     );
-    levels.push(
-      sprintLevel({
+    levels.push({
+      id: sp.id,
+      scopeId: sp.scopeId,
+      endDate: sp.endDate,
+      level: sprintLevel({
         total,
         ideal: day?.ideal ?? total,
         remaining: day?.remaining ?? total,
         criticalImpedimentOverdue: imp.rows[0]!.n > 0,
       }),
-    );
+    });
   }
-  return levels.length ? worstLevel(levels) : "n_a";
+  return levels;
 }
 
 async function governanceLevels(tx: Tx, projectId: string, today: string) {

@@ -63,6 +63,8 @@ import {
   THEMES,
   WBS_EXECUTION_MODES,
   WBS_KINDS,
+  NOTIFICATION_CHANNELS,
+  AUTOMATION_RUN_STATUSES,
 } from "@sprezza/shared";
 
 // ---------- enums ----------
@@ -1360,3 +1362,140 @@ export const projectCanvas = pgTable(
   },
   (t) => [uniqueIndex("project_canvas_project_uq").on(t.projectId)],
 );
+
+// ---------- Fatia 10: notificações (§9.2) e automações (§9.1, AUT-01 a 05) ----------
+export const notificationChannelEnum = pgEnum("notification_channel", NOTIFICATION_CHANNELS);
+export const automationRunStatusEnum = pgEnum("automation_run_status", AUTOMATION_RUN_STATUSES);
+
+/**
+ * Aviso a um usuário, num canal. Único por (usuário, canal, dedupe_key): a
+ * varredura e os eventos podem repetir sem duplicar o aviso.
+ */
+export const notification = pgTable(
+  "notification",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    kind: text("kind").notNull(),
+    channel: notificationChannelEnum("channel").notNull(),
+    projectId: uuid("project_id").references(() => project.id),
+    entityType: text("entity_type"),
+    entityId: uuid("entity_id"),
+    dedupeKey: text("dedupe_key").notNull(),
+    title: text("title").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    sentAt: tstz("sent_at"),
+    readAt: tstz("read_at"),
+    attempts: smallint("attempts").notNull().default(0),
+    nextAttemptAt: tstz("next_attempt_at"),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    uniqueIndex("notification_dedupe_uq").on(t.userId, t.channel, t.dedupeKey),
+    index("notification_user_idx").on(t.userId, t.channel, t.createdAt),
+    index("notification_mail_queue_idx").on(t.orgId, t.channel).where(sql`${t.sentAt} IS NULL`),
+  ],
+);
+
+/** Preferência por tipo e canal. Aprovação pendente não desliga (AUT-05, também no banco). */
+export const notificationPref = pgTable(
+  "notification_pref",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    kind: text("kind").notNull(),
+    channel: notificationChannelEnum("channel").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("notification_pref_uq").on(t.userId, t.kind, t.channel)],
+);
+
+/**
+ * Automação. Camada 2: lembretes do projeto (prazo em X dias). Camada 3: motor
+ * "quando X, faça Y" com gatilho e ações do catálogo (AUT-02).
+ */
+export const automation = pgTable(
+  "automation",
+  {
+    ...standard(),
+    projectId: uuid("project_id").references(() => project.id),
+    name: text("name").notNull(),
+    layer: smallint("layer").notNull(),
+    trigger: jsonb("trigger").notNull(),
+    actions: jsonb("actions").notNull(),
+    active: boolean("active").notNull().default(true),
+  },
+  (t) => [
+    check("automation_layer", sql`${t.layer} in (2, 3)`),
+    index("automation_project_idx").on(t.projectId, t.layer),
+  ],
+);
+
+/** Execução de automação (AUT-04: depth ≤ 3). Só INSERT. */
+export const automationRun = pgTable(
+  "automation_run",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    automationId: uuid("automation_id")
+      .notNull()
+      .references(() => automation.id),
+    chainId: uuid("chain_id").notNull(),
+    depth: smallint("depth").notNull(),
+    status: automationRunStatusEnum("status").notNull(),
+    startedAt: tstz("started_at").notNull().defaultNow(),
+    finishedAt: tstz("finished_at").notNull().defaultNow(),
+    detail: jsonb("detail").notNull().default({}),
+  },
+  (t) => [
+    check("automation_run_depth", sql`${t.depth} between 1 and 4`),
+    index("automation_run_automation_idx").on(t.automationId, t.startedAt),
+  ],
+);
+
+/**
+ * Fila de eventos para o motor (camada 3): gravada na mesma transação da
+ * escrita que a disparou (só existe se ela confirmar) e consumida depois.
+ */
+export const automationEvent = pgTable(
+  "automation_event",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    kind: text("kind").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    name: text("name"),
+    chainId: uuid("chain_id"),
+    chain: uuid("chain").array().notNull().default(sql`'{}'::uuid[]`),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    processedAt: tstz("processed_at"),
+  },
+  (t) => [index("automation_event_queue_idx").on(t.orgId, t.createdAt).where(sql`${t.processedAt} IS NULL`)],
+);
+
+/** Servidor de e-mail da organização (só Admin). Senha cifrada (AES-256-GCM). */
+export const orgSmtp = pgTable("org_smtp", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .default(sql`app_org_id()`)
+    .references(() => organization.id),
+  host: text("host").notNull(),
+  port: integer("port").notNull(),
+  secure: boolean("secure").notNull().default(false),
+  username: text("username"),
+  passwordEnc: text("password_enc"),
+  fromAddress: text("from_address").notNull(),
+  ...audited(),
+});

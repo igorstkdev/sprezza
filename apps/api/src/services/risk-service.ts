@@ -20,6 +20,24 @@ import { insertIssue } from "./issue-service.js";
 import { loadPolicy } from "./policy-service.js";
 import { assertPerson } from "./task-service.js";
 import { assertNotClosed, tradEditable } from "./traditional-service.js";
+import { emitAutomationEvent } from "./automation-events.js";
+import { notify, projectManagers } from "./notification-service.js";
+
+/** §9.2 "risco que virou crítico": avisa o dono e o Gerente/Responsável; gatilho do motor. */
+async function afterRiskWrite(tx: Tx, projectId: string, after: RiskDto, wasCritical: boolean) {
+  const open = after.status !== "closed" && after.status !== "transferred";
+  if (!after.critical || wasCritical || !open) return;
+  await notify(tx, {
+    kind: "risk_critical",
+    title: `Risco ${after.code} ${after.title} virou crítico (score ${after.score})`,
+    projectId,
+    entityType: "risk",
+    entityId: after.id,
+    payload: { score: after.score },
+    personIds: [after.ownerPersonId, ...(await projectManagers(tx, projectId))],
+  });
+  await emitAutomationEvent(tx, { projectId, kind: "risk_became_critical", entityType: "risk", entityId: after.id, name: after.title });
+}
 
 export interface RiskDto {
   id: string;
@@ -155,7 +173,9 @@ export function createRisk(db: Db, auth: AuthCtx, projectId: string, input: Risk
     if ((input.status ?? "identified") === "occurred") {
       await raiseOccurrenceIssue(tx, projectId, id, input.category ?? null, input.occurrenceIssue);
     }
-    return (await selectRisks(tx, projectId, id))[0]!;
+    const created = (await selectRisks(tx, projectId, id))[0]!;
+    await afterRiskWrite(tx, projectId, created, false);
+    return created;
   });
 }
 
@@ -189,7 +209,9 @@ export function updateRisk(db: Db, auth: AuthCtx, projectId: string, id: string,
       const category = input.category !== undefined ? input.category ?? null : cur.category;
       await raiseOccurrenceIssue(tx, projectId, id, category, input.occurrenceIssue);
     }
-    return (await selectRisks(tx, projectId, id))[0]!;
+    const updated = (await selectRisks(tx, projectId, id))[0]!;
+    await afterRiskWrite(tx, projectId, updated, cur.critical && cur.status !== "closed" && cur.status !== "transferred");
+    return updated;
   });
 }
 

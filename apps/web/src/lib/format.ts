@@ -19,3 +19,17 @@ export function asRuleError(e: unknown): RuleErrorBody {
 }
 
 export const todayIso = () => new Date().toLocaleDateString("sv-SE");
+
+/** Instante ISO -> "03/12 14:05" (horário local do navegador). */
+export function fmtDateTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** Quem fez a escrita na auditoria; por automação: "automação X, configurada por Fulano" (AUT-03). */
+export function auditActor(e: { actorName: string | null; automationName?: string | null }): string {
+  if (e.automationName) return `automação ${e.automationName}, configurada por ${e.actorName ?? "—"}`;
+  return e.actorName ?? "—";
+}

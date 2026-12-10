@@ -16,6 +16,9 @@ export interface AuditEntry {
   reason: string | null;
   actorUserId: string | null;
   actorName: string | null;
+  /** AUT-03: escrita feita por automação (o ator é quem a configurou). */
+  automationId: string | null;
+  automationName: string | null;
   occurredAt: string;
 }
 
@@ -29,7 +32,7 @@ function redact(v: Record<string, unknown> | null, showCosts: boolean) {
   return Object.fromEntries(Object.entries(v).filter(([k]) => !COST_FIELDS.includes(k)));
 }
 
-function toEntry(r: AuditRow & { actor_name: string | null }, showCosts: boolean): AuditEntry {
+function toEntry(r: AuditRow & { actor_name: string | null; automation_name: string | null }, showCosts: boolean): AuditEntry {
   return {
     id: String(r.id),
     entityType: r.entity_type,
@@ -40,14 +43,17 @@ function toEntry(r: AuditRow & { actor_name: string | null }, showCosts: boolean
     reason: r.reason,
     actorUserId: r.actor_user_id,
     actorName: r.actor_name,
+    automationId: r.actor_automation_id,
+    automationName: r.automation_name,
     occurredAt: new Date(r.occurred_at).toISOString(),
   };
 }
 
-const SELECT = sql`select a.*, p.name as actor_name
+const SELECT = sql`select a.*, p.name as actor_name, au.name as automation_name
   from audit_log a
   left join app_user u on u.id = a.actor_user_id
-  left join person p on p.id = u.person_id`;
+  left join person p on p.id = u.person_id
+  left join automation au on au.id = a.actor_automation_id`;
 
 export async function listAudit(
   tx: Tx,
@@ -64,7 +70,7 @@ export async function listAudit(
         or coalesce(a.after, a.before)->>'project_id' = ${f.projectId})`,
     );
   }
-  const r = await tx.execute<AuditRow & { actor_name: string | null } & Record<string, unknown>>(
+  const r = await tx.execute<AuditRow & { actor_name: string | null; automation_name: string | null } & Record<string, unknown>>(
     sql`${SELECT} where ${sql.join(where, sql` and `)} order by a.occurred_at desc, a.id desc limit ${limit}`,
   );
   return r.rows.map((row) => toEntry(row, showCosts));

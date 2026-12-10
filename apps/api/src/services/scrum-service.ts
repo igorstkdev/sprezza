@@ -27,6 +27,7 @@ import { pgUuidArray, textArray } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
 import { ishikawaSuggestionColumn } from "./issue-service.js";
 import { assertActivePerson, insertedSummary, visibleTo } from "./project-service.js";
+import { notifyAssigned } from "./notification-service.js";
 
 export type ScrumRole = "po" | "sm" | "dev";
 export const TEAM: ScrumRole[] = ["po", "sm", "dev"];
@@ -584,6 +585,10 @@ export function createImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, inp
                   ${a.scopeId}, ${input.category?.trim() || null})
           returning id`,
     );
+    await notifyAssigned(tx, {
+      projectId: a.projectId, entityType: "issue", entityId: r.rows[0]!.id, personId: input.ownerPersonId ?? a.smId,
+      title: `Impedimento ${code} ${input.title} atribuído a você`,
+    });
     return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${r.rows[0]!.id}`))[0]!;
   });
 }
@@ -621,6 +626,12 @@ export function updateImpediment(db: Db, auth: AuthCtx, projectId: ScopeRef, id:
             status = ${next.status}, owner_person_id = ${next.ownerPersonId}, due_date = ${next.dueDate},
             resolution = ${next.resolution}, category = ${next.category} where id = ${id}`,
     );
+    if (next.ownerPersonId && next.ownerPersonId !== cur.ownerPersonId) {
+      await notifyAssigned(tx, {
+        projectId: a.projectId, entityType: "issue", entityId: id, personId: next.ownerPersonId,
+        title: `Impedimento ${cur.code} ${next.title} atribuído a você`,
+      });
+    }
     return (await selectImpediments(tx, a.scopeId, sql`and i.id = ${id}`))[0]!;
   });
 }

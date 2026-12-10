@@ -6,6 +6,7 @@ import { can, type AlertSeverity } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
+import { notify, projectManagers } from "./notification-service.js";
 
 export interface AlertDto {
   id: string;
@@ -38,8 +39,12 @@ export interface AlertCondition {
   ownerPersonId?: string | null;
 }
 
-/** Abre o alerta, ou atualiza o título do que já está aberto. */
-export async function raiseAlert(tx: Tx, a: AlertCondition): Promise<void> {
+/**
+ * Abre o alerta, ou atualiza o título do que já está aberto. Devolve true
+ * quando abriu agora. Fatia 10: abrir avisa o dono (SIM-03: "tarefa vencida",
+ * também ao gestor do projeto; os demais: "alerta aberto para mim").
+ */
+export async function raiseAlert(tx: Tx, a: AlertCondition): Promise<boolean> {
   const open = await tx.execute<{ id: string; title: string; severity: string; owner: string | null } & Record<string, unknown>>(
     sql`select id, title, severity::text, owner_person_id as owner from alert
         where rule_code = ${a.ruleCode} and entity_id = ${a.entityId}
@@ -54,12 +59,26 @@ export async function raiseAlert(tx: Tx, a: AlertCondition): Promise<void> {
         sql`update alert set title = ${a.title}, severity = ${a.severity}, owner_person_id = ${owner} where id = ${cur.id}`,
       );
     }
-    return;
+    return false;
   }
-  await tx.execute(
+  const ins = await tx.execute<{ id: string } & Record<string, unknown>>(
     sql`insert into alert (rule_code, severity, title, entity_type, entity_id, project_id, owner_person_id)
-        values (${a.ruleCode}, ${a.severity}, ${a.title}, ${a.entityType}, ${a.entityId}, ${a.projectId ?? null}, ${owner})`,
+        values (${a.ruleCode}, ${a.severity}, ${a.title}, ${a.entityType}, ${a.entityId}, ${a.projectId ?? null}, ${owner})
+        returning id`,
   );
+  const overdue = a.ruleCode === "SIM-03";
+  await notify(tx, {
+    kind: overdue ? "overdue" : "alert_opened",
+    title: a.title,
+    projectId: a.projectId ?? null,
+    entityType: a.entityType,
+    entityId: a.entityId,
+    dedupeKey: `alert:${ins.rows[0]!.id}`,
+    payload: { ruleCode: a.ruleCode, alertId: ins.rows[0]!.id },
+    personIds: [owner, ...(overdue && a.projectId ? await projectManagers(tx, a.projectId) : [])],
+    excludeActor: false,
+  });
+  return true;
 }
 
 /** A condição sumiu: fecha o alerta aberto, se houver. */

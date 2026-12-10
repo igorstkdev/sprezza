@@ -8,12 +8,15 @@ import { sweepTraditional } from "./evm-service.js";
 import { sweepAdherence } from "./adherence-service.js";
 import { recomputeHealth } from "./health-service.js";
 import { evaluateOverdue, orgToday, OVERDUE } from "./simple-rules-service.js";
+import { sweepNotifications } from "./notification-sweep.js";
 
 export interface SweepOptions {
   /** Só nos testes: simula o dia. */
   today?: string;
   /** Só nos testes: limita a varredura a estas organizações. */
   orgIds?: string[];
+  /** Só nos testes: o instante (status report da segunda, §9.2). Com `today` e sem `now`, não há status report. */
+  now?: string;
 }
 
 export async function runDailySweep(db: Db, opts: SweepOptions = {}): Promise<{ orgs: number }> {
@@ -40,6 +43,9 @@ export async function runDailySweep(db: Db, opts: SweepOptions = {}): Promise<{ 
       );
       for (const p of projects.rows) await recomputeHealth(tx, p.id, today);
       await sweepAdherence(tx, today);
+      // Fatia 10: avisos da §9.2 que dependem do dia (e o status report da segunda).
+      const now = opts.now ?? (opts.today ? null : new Date().toISOString());
+      await sweepNotifications(tx, today, now);
     });
   }
   return { orgs: orgs.rows.length };

@@ -171,7 +171,7 @@ export interface ClosureDto {
 
 const EMPTY_TERM: ClosureTermDto = { summary: null, resultsVsObjectives: null, approvedAt: null, approvedByName: null };
 
-function termMissing(t: ClosureTermDto): string[] {
+export function termMissing(t: ClosureTermDto): string[] {
   const out: string[] = [];
   if (!t.summary?.trim()) out.push("Resumo");
   if (!t.resultsVsObjectives?.trim()) out.push("Resultados × objetivos");

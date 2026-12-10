@@ -176,6 +176,34 @@
       "when": 1796866073317,
       "tag": "0024_saude_retirada_motivo",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796873255892,
+      "tag": "0025_notificacoes_automacoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796873258136,
+      "tag": "0026_fatia10_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796874151566,
+      "tag": "0027_fatia10_notification_put",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796875367792,
+      "tag": "0028_fatia10_automation_run_audit",
+      "breakpoints": true
     }
   ]
 }

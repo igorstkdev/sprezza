@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { GLOBAL_ROLES, type GlobalRole, type PublicUser, type RuleErrorBody } from "@sprezza/shared";
 import { api, ApiError } from "../lib/api";
+import { auditActor } from "../lib/format";
 import { useSession } from "../lib/session";
 import { PageHeader } from "../layout/AppLayout";
 import { DataGrid } from "../components/DataGrid";
@@ -23,6 +24,8 @@ interface AuditEntry {
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   actorName: string | null;
+  /** AUT-03: escrita feita por automação. */
+  automationName?: string | null;
   occurredAt: string;
 }
 
@@ -276,7 +279,7 @@ function HistoryDialog({ user, onClose }: { user: PublicUser; onClose: () => voi
             <span>{describe(e)}</span>
             <span className="text-caption text-text-muted text-right shrink-0">
               <span className="num">{dateTime(e.occurredAt)}</span>
-              {e.actorName && <span className="block">{e.actorName}</span>}
+              {(e.actorName || e.automationName) && <span className="block">{auditActor(e)}</span>}
             </span>
           </li>
         ))}

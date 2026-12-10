@@ -20,6 +20,7 @@ import { resolveAlert } from "./alert-service.js";
 import { getSchedule, getTask, lockSchedule, recomputeForecast } from "./schedule-service.js";
 import { orgToday } from "./simple-rules-service.js";
 import { tradReadable } from "./traditional-service.js";
+import { afterTaskWrite } from "./task-signals.js";
 
 export const STALE = "TRD-17";
 
@@ -110,6 +111,7 @@ export function recordProgress(db: Db, auth: AuthCtx, projectId: string, taskId:
     );
     if (status !== cur.status) await setAuditTag(tx, null, null);
     await resolveAlert(tx, STALE, taskId);
+    await afterTaskWrite(tx, projectId, taskId, { responsible: cur.responsible, status: cur.status });
     await recomputeForecast(tx, projectId, today);
     const t = await tx.execute<Record<string, unknown>>(
       sql`select id, status::text as status, percent_complete::text as "percentComplete",

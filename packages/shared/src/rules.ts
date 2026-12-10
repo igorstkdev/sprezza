@@ -79,6 +79,11 @@ export const RULES = {
   "FER-05": "Documento nunca é sobrescrito: nova versão mantém as anteriores",
   "FER-06": "RACI só usa pessoas cadastradas, nunca nomes em texto",
   "FER-07": "Ao criar projeto, o sistema sugere lições de projetos com mesmo tipo, departamento ou etiquetas",
+  "AUT-01": "Toda automação executa sob o mesmo motor de regras e permissões do usuário que a configurou",
+  "AUT-02": "Em Scrum, Tradicional e Híbrido a automação só aceita ações que não mudam estado do método",
+  "AUT-03": "Toda ação de automação grava auditoria com a automação e quem a configurou",
+  "AUT-04": "Cadeia de automações limitada a 3 níveis; ciclo é interrompido e gera alerta ao PMO",
+  "AUT-05": "Notificação de aprovação pendente não pode ser silenciada",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

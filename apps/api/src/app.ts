@@ -30,6 +30,11 @@ import { healthRoutes, policyRoutes } from "./routes/health.js";
 import { recordBlockedAttempt } from "./services/adherence-service.js";
 import { refreshHealth } from "./services/health-service.js";
 import { scheduleDailySweep } from "./services/sweep-service.js";
+import { processAutomationEvents } from "./services/automation-service.js";
+import { evaluateApprovals } from "./services/approval-signals.js";
+import { scheduleMailQueue } from "./services/mail-service.js";
+import { orgToday } from "./services/simple-rules-service.js";
+import { automationRoutes, notificationRoutes, smtpRoutes } from "./routes/notifications.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -179,11 +184,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         projectId = null;
       }
     }
+    const auth = req.auth;
+    // Fatia 10: o motor de automações consome os eventos que a escrita gerou
+    // (cada automação na sua transação, com as permissões de quem a configurou).
+    await processAutomationEvents(db, auth.orgId).catch((e: unknown) =>
+      req.log.warn({ err: e }, "Não foi possível processar as automações"),
+    );
     if (projectId && UUID.test(projectId)) {
-      const auth = req.auth;
-      await withTx(db, dbCtx(auth), (tx) => refreshHealth(tx, projectId)).catch((e: unknown) =>
-        req.log.warn({ err: e }, "Não foi possível recalcular a saúde do projeto"),
-      );
+      await withTx(db, dbCtx(auth), async (tx) => {
+        await refreshHealth(tx, projectId);
+        // §9.2: CR e gate aguardando aprovação (AUT-05: não silenciáveis).
+        await evaluateApprovals(tx, projectId, await orgToday(tx));
+      }).catch((e: unknown) => req.log.warn({ err: e }, "Não foi possível recalcular a saúde do projeto"));
     }
     return payload;
   });
@@ -217,9 +229,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(programRoutes(deps), { prefix: "/api/programs" });
   await app.register(dashboardRoutes(deps), { prefix: "/api/portfolio" });
   await app.register(projectProgramRoutes(deps), { prefix: "/api/projects" });
+  await app.register(notificationRoutes(deps), { prefix: "/api" });
+  await app.register(automationRoutes(deps), { prefix: "/api/projects" });
+  await app.register(smtpRoutes(deps), { prefix: "/api/admin/smtp" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);
-    app.addHook("onClose", async () => stop());
+    const stopMail = scheduleMailQueue(db, app.log);
+    app.addHook("onClose", async () => {
+      stop();
+      stopMail();
+    });
   }
   return app;
 }

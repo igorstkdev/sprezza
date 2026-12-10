@@ -18,6 +18,9 @@ import { UsersPage } from "./pages/UsersPage";
 import { SimpleStatusesPage } from "./pages/SimpleStatusesPage";
 import { AlertsPage } from "./pages/AlertsPage";
 import { PolicyPage } from "./pages/PolicyPage";
+import { NotificationsPage } from "./pages/NotificationsPage";
+import { NotificationPrefsPage } from "./pages/NotificationPrefsPage";
+import { SmtpPage } from "./pages/SmtpPage";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
@@ -55,6 +58,9 @@ export function App() {
             {can("viewCosts") && <Route path="valores-hora" element={<RateCardsPage />} />}
             {can("manageSimpleStatuses") && <Route path="status-simples" element={<SimpleStatusesPage />} />}
             <Route path="alertas" element={<AlertsPage />} />
+            <Route path="notificacoes" element={<NotificationsPage />} />
+            <Route path="notificacoes/preferencias" element={<NotificationPrefsPage />} />
+            {can("manageSmtp") && <Route path="email" element={<SmtpPage />} />}
             {can("managePolicy") && <Route path="politica" element={<PolicyPage />} />}
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

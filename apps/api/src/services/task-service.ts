@@ -29,6 +29,7 @@ import { rankAfter, rankBetween } from "../lib/rank.js";
 import { countWorkdays, finishAfter, nextWorkday, type WorkCalendar } from "../lib/workdays.js";
 import { assertVisible, projectAccess, type ProjectAccess } from "./project-service.js";
 import { evaluateOverdue, loadCalendar, orgToday, recomputeSimpleHealth } from "./simple-rules-service.js";
+import { afterTaskWrite, taskSnapshot } from "./task-signals.js";
 
 export interface TaskDto {
   id: string;
@@ -358,6 +359,7 @@ export function createTask(db: Db, auth: AuthCtx, projectId: string, input: Task
     const moved = await enforceDependencies(tx, projectId, [id]);
     const today = await orgToday(tx);
     await afterWrite(tx, projectId, [id, ...moved], today);
+    await afterTaskWrite(tx, projectId, id, null);
     return result(tx, projectId, id, moved, today);
   });
 }
@@ -366,6 +368,7 @@ export function updateTask(db: Db, auth: AuthCtx, projectId: string, id: string,
   return withTx(db, dbCtx(auth), async (tx) => {
     await writable(tx, auth, projectId);
     const cur = await getTask(tx, projectId, id);
+    const before = await taskSnapshot(tx, id);
     const start = input.plannedStart !== undefined ? input.plannedStart : cur.plannedStart;
     const finish = input.plannedFinish !== undefined ? input.plannedFinish : cur.plannedFinish;
     assertRange(start, finish);
@@ -390,6 +393,7 @@ export function updateTask(db: Db, auth: AuthCtx, projectId: string, id: string,
     const moved = await enforceDependencies(tx, projectId, [id]);
     const today = await orgToday(tx);
     await afterWrite(tx, projectId, [id, ...moved], today);
+    await afterTaskWrite(tx, projectId, id, before);
     return result(tx, projectId, id, moved, today);
   });
 }

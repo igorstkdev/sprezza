@@ -39,6 +39,13 @@ export const CAPABILITIES = {
   managePortfolio: ["pmo"],
   /** Gestor vê só a auditoria dos seus projetos (checado por projeto). */
   viewAudit: ["admin", "pmo", "manager"],
+  /**
+   * Fatia 10: automações (camada 3) e lembretes do projeto: PMO sempre; Gestor só
+   * onde é Gerente/Responsável/PO (checado por projeto no serviço).
+   */
+  manageAutomations: ["pmo", "manager"],
+  /** Servidor de e-mail (SMTP): só o Admin (decisão do Igor, 10/12/2026). */
+  manageSmtp: ["admin"],
 } as const satisfies Record<string, readonly GlobalRole[]>;
 
 export type Capability = keyof typeof CAPABILITIES;

@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Clock, Layers, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
+import { Bell, Clock, Mail, Layers, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
 import type { Theme } from "@sprezza/shared";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { applyTheme } from "../lib/theme";
 import { ThemeSwitch } from "../components/ThemeSwitch";
+import { NotificationBell } from "../components/NotificationBell";
 import { t } from "../i18n/pt-BR";
 
 const item =
@@ -71,6 +72,11 @@ export function AppLayout() {
               <ListChecks {...icon} /> {t.nav.simpleStatuses}
             </NavLink>
           )}
+          {can("manageSmtp") && (
+            <NavLink to="/email" className={item}>
+              <Mail {...icon} /> {t.nav.smtp}
+            </NavLink>
+          )}
           {can("managePolicy") && (
             <NavLink to="/politica" className={item}>
               <Scale {...icon} /> {t.nav.policy}
@@ -94,7 +100,10 @@ export function AppLayout() {
       </aside>
       <div className="flex flex-col min-w-0">
         <header className="h-14 border-b border-border flex items-center justify-end px-12 bg-bg">
-          <ThemeSwitch value={user.theme} onChange={setTheme} />
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            <ThemeSwitch value={user.theme} onChange={setTheme} />
+          </div>
         </header>
         <main className="px-12 py-8 flex flex-col gap-6 min-w-0">
           <Outlet />

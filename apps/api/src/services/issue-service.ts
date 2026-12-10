@@ -17,6 +17,8 @@ import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { textArray } from "../lib/format.js";
 import { assertPerson } from "./task-service.js";
+import { emitAutomationEvent } from "./automation-events.js";
+import { notifyAssigned } from "./notification-service.js";
 import { governanceEditor, governanceReadable, gutColumns, nextProjectCode, type GutDto } from "./governance-service.js";
 
 // ---------------------------------------------------------------- issues
@@ -152,7 +154,11 @@ export async function insertIssue(tx: Tx, projectId: string, input: NewIssue): P
                 ${transferredTo})
         returning id`,
   );
-  return r.rows[0]!.id;
+  const id = r.rows[0]!.id;
+  // Fatia 10: dono avisado (§9.2) e gatilho do motor de automações.
+  await notifyAssigned(tx, { projectId, entityType: "issue", entityId: id, personId: input.ownerPersonId, title: `Issue ${code} ${input.title} atribuída a você` });
+  await emitAutomationEvent(tx, { projectId, kind: "issue_created", entityType: "issue", entityId: id, name: input.title });
+  return id;
 }
 
 export function createIssue(db: Db, auth: AuthCtx, projectId: string, input: IssueInput) {
@@ -188,6 +194,9 @@ export function updateIssue(db: Db, auth: AuthCtx, projectId: string, id: string
       .filter(([k]) => input[k] !== undefined)
       .map(([k, c]) => sql`${sql.identifier(c)} = ${input[k] ?? null}`);
     if (set.length) await tx.execute(sql`update issue set ${sql.join(set, sql`, `)} where id = ${id}`);
+    if (input.ownerPersonId && input.ownerPersonId !== cur.ownerPersonId) {
+      await notifyAssigned(tx, { projectId, entityType: "issue", entityId: id, personId: input.ownerPersonId, title: `Issue ${cur.code} ${input.title ?? cur.title} atribuída a você` });
+    }
     return (await selectIssues(tx, projectId, id))[0]!;
   });
 }

@@ -11,13 +11,14 @@ import { GoalDodTab } from "../components/scrum/GoalDodTab";
 import { ImpedimentsTab } from "../components/scrum/ImpedimentsTab";
 import { ScrumRolesDialog } from "../components/scrum/ScrumRolesDialog";
 import { SprintTab } from "../components/scrum/SprintTab";
+import { AutomationsTab } from "../components/AutomationsTab";
 import { useSession } from "../lib/session";
 import { useScrum } from "../lib/scrum";
 import { asRuleError } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 
-type Tab = "sprint" | "backlog" | "goal" | "impediments" | "governance" | "members" | "hours";
-const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "governance", "members", "hours"];
+type Tab = "sprint" | "backlog" | "goal" | "impediments" | "governance" | "members" | "hours" | "automacoes";
+const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "governance", "members", "hours", "automacoes"];
 
 /** Projeto Scrum: cabeçalho do time e abas Sprint · Product Backlog · Product Goal e DoD · Impedimentos · Membros · Horas. Só exibe e chama a API. */
 export function ScrumProject({ projectId, status = "active" }: { projectId: string; status?: string }) {
@@ -107,6 +108,7 @@ export function ScrumProject({ projectId, status = "active" }: { projectId: stri
         {tab === "governance" && <GovernanceTab projectId={projectId} projectType="scrum" />}
         {tab === "members" && <MembersPanel projectId={projectId} roles={["developer"]} />}
         {tab === "hours" && <ProjectHours projectId={projectId} />}
+        {tab === "automacoes" && <AutomationsTab projectId={projectId} projectType="scrum" />}
       </div>
     </>
   );
