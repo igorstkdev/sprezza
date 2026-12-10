@@ -29,7 +29,9 @@ import {
   AUDIT_ACTIONS,
   BACKLOG_ITEM_KINDS,
   BACKLOG_ITEM_STATUSES,
-  GUT_ENTITIES,
+  GUT_DB_ENTITIES,
+  OPS_BOARD_ROLES,
+  OPS_CARD_PRIORITIES,
   DOCUMENT_LINK_TYPES,
   GATE_CODES,
   GATE_STATUSES,
@@ -362,7 +364,7 @@ export const timeEntry = pgTable(
       .references(() => person.id),
     taskId: uuid("task_id").references(() => task.id),
     backlogItemId: uuid("backlog_item_id").references((): AnyPgColumn => backlogItem.id),
-    opsCardId: uuid("ops_card_id"),
+    opsCardId: uuid("ops_card_id").references((): AnyPgColumn => opsCard.id),
     workDate: date("work_date").notNull(),
     hours: numeric("hours", { precision: 5, scale: 2 }).notNull(),
     description: text("description"),
@@ -1169,7 +1171,7 @@ export const retroAction = pgTable("retro_action", {
 // ---------- Ferramentas de gestão (fatia 8a) ----------
 
 export const ishikawaStatusEnum = pgEnum("ishikawa_status", ISHIKAWA_STATUSES);
-export const gutEntityEnum = pgEnum("gut_entity", GUT_ENTITIES);
+export const gutEntityEnum = pgEnum("gut_entity", GUT_DB_ENTITIES);
 
 /** Decisão (§7.1). FER-04: gerada pela CR aprovada ou rejeitada (uma por CR). */
 export const decision = pgTable(
@@ -1255,14 +1257,16 @@ export const ishikawa = pgTable(
   ],
 );
 
-/** Matriz GUT (§7.3) de risco ou issue; score = G × U × T. */
+/**
+ * Matriz GUT (§7.3) de risco, issue ou cartão do Quadro Operacional; score = G × U × T.
+ * Fatia 11: o cartão não é de projeto, então a GUT dele aponta para o quadro.
+ */
 export const gutScore = pgTable(
   "gut_score",
   {
     ...standard(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => project.id),
+    projectId: uuid("project_id").references(() => project.id),
+    opsBoardId: uuid("ops_board_id").references((): AnyPgColumn => opsBoard.id),
     entityType: gutEntityEnum("entity_type").notNull(),
     entityId: uuid("entity_id").notNull(),
     gravity: smallint("gravity").notNull(),
@@ -1272,6 +1276,7 @@ export const gutScore = pgTable(
   },
   (t) => [
     uniqueIndex("gut_entity_uq").on(t.entityType, t.entityId),
+    check("gut_one_owner", sql`num_nonnulls(${t.projectId}, ${t.opsBoardId}) = 1`),
     check("gut_gravity_range", sql`${t.gravity} between 1 and 5`),
     check("gut_urgency_range", sql`${t.urgency} between 1 and 5`),
     check("gut_trend_range", sql`${t.trend} between 1 and 5`),
@@ -1499,3 +1504,93 @@ export const orgSmtp = pgTable("org_smtp", {
   fromAddress: text("from_address").notNull(),
   ...audited(),
 });
+
+// ---------- Fatia 11: Quadro Operacional (§6.2) ----------
+export const opsBoardRoleEnum = pgEnum("ops_board_role", OPS_BOARD_ROLES);
+export const opsCardPriorityEnum = pgEnum("ops_card_priority", OPS_CARD_PRIORITIES);
+
+/** Quadro Kanban de um setor: sem datas, sem baseline, fora dos indicadores (OPS-06). */
+export const opsBoard = pgTable("ops_board", {
+  ...standard(),
+  name: text("name").notNull(),
+  department: text("department"),
+  wipEnforced: boolean("wip_enforced").notNull().default(false),
+});
+
+/** Papel no quadro (OPS-07). Decisão do Igor (10/12/2026): tabela nova, fora da spec 13. */
+export const opsBoardMember = pgTable(
+  "ops_board_member",
+  {
+    ...standard(),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => opsBoard.id),
+    personId: uuid("person_id")
+      .notNull()
+      .references(() => person.id),
+    role: opsBoardRoleEnum("role").notNull(),
+  },
+  (t) => [
+    uniqueIndex("ops_board_member_uq").on(t.boardId, t.personId).where(sql`${t.archivedAt} IS NULL`),
+    index("ops_board_member_person_idx").on(t.personId),
+  ],
+);
+
+export const opsColumn = pgTable(
+  "ops_column",
+  {
+    ...standard(),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => opsBoard.id),
+    name: text("name").notNull(),
+    rank: integer("rank").notNull(),
+    wipLimit: integer("wip_limit"),
+    isDone: boolean("is_done").notNull().default(false),
+  },
+  (t) => [
+    index("ops_column_board_idx").on(t.boardId, t.rank),
+    check("ops_column_wip_positive", sql`${t.wipLimit} IS NULL OR ${t.wipLimit} > 0`),
+  ],
+);
+
+export const opsCard = pgTable(
+  "ops_card",
+  {
+    ...standard(),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => opsBoard.id),
+    columnId: uuid("column_id")
+      .notNull()
+      .references(() => opsColumn.id),
+    title: text("title").notNull(),
+    requester: text("requester"),
+    ownerPersonId: uuid("owner_person_id").references(() => person.id),
+    priority: opsCardPriorityEnum("priority").notNull().default("medium"),
+    dueDate: date("due_date"),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    customFields: jsonb("custom_fields").notNull().default({}),
+    convertedProjectId: uuid("converted_project_id").references(() => project.id),
+  },
+  (t) => [index("ops_card_board_idx").on(t.boardId, t.columnId)],
+);
+
+/** Movimento do cartão (base de lead e cycle time, OPS-03). Só inclusão; gravado por trigger. */
+export const opsCardMove = pgTable(
+  "ops_card_move",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    cardId: uuid("card_id")
+      .notNull()
+      .references(() => opsCard.id),
+    fromColumnId: uuid("from_column_id").references(() => opsColumn.id),
+    toColumnId: uuid("to_column_id")
+      .notNull()
+      .references(() => opsColumn.id),
+    movedAt: tstz("moved_at").notNull().defaultNow(),
+    movedBy: uuid("moved_by").references(() => appUser.id),
+  },
+  (t) => [index("ops_card_move_card_idx").on(t.cardId, t.movedAt)],
+);

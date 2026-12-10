@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Próxima fatia: **11 — Quadro Operacional** (§6.2), ainda não iniciada
-- Última sessão: 10/12/2026 — fatia 10 (notificações e automações da v1) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
+- Próxima fatia: **12 — Instalador, backup, licença** (§11.2), ainda não iniciada
+- Última sessão: 10/12/2026 — fatia 11 (Quadro Operacional) concluída, revisada pelo spec-reviewer e com os achados corrigidos ou anotados
 
 ## Fatias
 
@@ -24,7 +24,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 9a | Saúde, alertas, Índice de Aderência | Concluída | §8.1, §8.2, §8.4 · COR-05 · G4 | 314 testes (26 em `HEALTH.rules`, 15 em `HEALTH.lib`; sem `test.todo`) + e2e `slice9a.spec.ts` (37 fluxos no total). Ver pendências da fatia 9a |
 | 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Concluída | §8.3, §8.4 (painel e ranking), §8.5 · §2.6 (ver portfólio) | 343 testes (20 em `PMO.rules`, 9 em `PMO.lib`) + e2e `slice9b.spec.ts` (39 fluxos no total). Ver pendências da fatia 9b |
 | 10 | Notificações e automações | Concluída | AUT-01 a 05 · §9.2 | 377 testes (24 em `AUT.rules`, 10 em `AUT.lib`) + e2e `slice10.spec.ts` (42 fluxos no total). Ver pendências da fatia 10 |
-| 11 | Quadro Operacional | Não iniciada | — | |
+| 11 | Quadro Operacional | Concluída | OPS-01 a 07 (família nova) · §6.2 | 415 testes (11 em `OPS.lib`, 27 em `OPS.rules`) + e2e `slice11.spec.ts` (45 fluxos no total). Ver pendências da fatia 11 |
 | 12 | Instalador, backup, licença | Não iniciada | — | |
 
 ## Fatia 1 — o que foi feito
@@ -335,6 +335,16 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Testes:** `AUT.lib.test.ts` (catálogo AUT-02, cadeia AUT-04, travas AUT-05, relógio do status report, cifra) e `AUT.rules.test.ts` (AUT-01 por TRD-05, desativado, perfil perdido e ação fora do catálogo; AUT-02; AUT-03 na tarefa e na execução; AUT-04 ciclo e 4º nível; AUT-05 na API e no banco; cada aviso da §9.2; e-mail com SMTP falso e nova tentativa) + e2e `slice10.spec.ts` (sino, preferências, aba Automações). `.env.example` ganhou `SPREZZA_SECRET_KEY`.
 - **Revisão do spec-reviewer (10/12/2026):** sem achado alto. Corrigido: a auditoria na tela identifica a automação; a execução confere de novo se quem configurou ainda gerencia o projeto e vai para `audit_log` (cobre "notificar"); o status report não leva a justificativa da saúde declarada (texto livre); a fila de e-mail ignora usuário inativo; o SMTP sem `secure` não desliga mais o STARTTLS.
 
+## Fatia 11 — o que foi feito
+
+- **Banco:** `0029` (Drizzle) cria `ops_board`, `ops_board_member` (tabela nova, decisão do Igor), `ops_column`, `ops_card`, `ops_card_move`; enums `ops_board_role` e `ops_card_priority`; `gut_entity` ganha `ops_card`; `gut_score.project_id` passa a aceitar nulo, com `ops_board_id` e check "exatamente um"; FK de `time_entry.ops_card_id`. A `0030` aplica `apply_business_table` (RLS, auditoria, sem DELETE) às quatro tabelas de negócio; `ops_card_move` só INSERT e imutável; trigger `ops_card_track_move` grava todo movimento (criação e troca de coluna, com quem moveu); trigger `ops_card_converted_locked` deixa o cartão convertido somente leitura. A `0031` garante no banco que o cartão fica em coluna ativa do próprio quadro.
+- **Regras puras:** `lib/ops-metrics.ts` (`cardTimes`, `boardMetrics`, `localDate`, `weekStart`; reaproveita `percentile` da 9b). Constantes em `@sprezza/shared` (`OPS_DEFAULT_COLUMNS`, `OPS_THROUGHPUT_WEEKS` 12, `OPS_BOARD_ROLES`) e capacidade `createOpsBoard` (PMO, Gestor).
+- **Serviços:** `ops-board-service` (`boardAccess` com papel efetivo, quadros, membros, colunas com OPS-04, reordenar, política de WIP) e `ops-card-service` (criar e mover com WIP sob lock advisory por coluna, editar, arquivar, GUT, converter, métricas). A conversão chama `createProject` num savepoint da mesma transação (sem `createProjectTx`: a função já roda em `withTx`, e passar a transação dá o mesmo efeito sem mudar o código existente).
+- **Rotas:** `/api/ops-boards` (GET, POST, GET/PATCH/DELETE `:id`, `members`, `columns`, `columns/order`, `cards`, `metrics`), `/api/ops-columns/:id` (PATCH, DELETE), `/api/ops-cards/:id` (PATCH, DELETE, `move`, `gut`, `convert`), `GET|POST /api/policy/wip`.
+- **Web:** item **Quadros** no menu; `pages/OpsBoardsPage.tsx` (lista e novo quadro) e `pages/OpsBoardPage.tsx` (Kanban com arrastar e "Mover para" por teclado, contagem/limite por coluna e "acima do limite", cartão com prioridade, GUT, prazo, etiquetas e responsável, diálogo de GUT, arquivar, "Virar projeto"; aba Métricas com lead e cycle (média, P50, P85), vazão de 12 semanas e idade dos cartões em andamento; aba Configuração com colunas, WIP, membros e arquivar). WIP obrigatório na página **Política**. `lib/ops.ts`. Capturas nos dois temas em `docs/design/capturas-fatia11/`.
+- **Testes:** `OPS.lib.test.ts` (lead, cycle, idade, reabertura, volta à primeira coluna, fuso e semana, vazão com semana vazia, janela, convertido fora) e `OPS.rules.test.ts` (OPS-01 a 07, Admin com papel, cartão em coluna de outro quadro, NUC-03, NUC-04, NUC-08, conversão atômica e só leitura) + e2e `slice11.spec.ts` (criar quadro e levar cartão até Concluído com métricas; WIP recusa com o painel; converter em Simples).
+- **Revisão do spec-reviewer (10/12/2026):** corrigido: coluna com cartão convertido não é arquivada (o vínculo sumia do quadro); integridade cartão↔coluna↔quadro também no banco (`0031`); conversão concorrente espera a primeira (`for update`) e recusa com OPS-05; reenviar `wipEnforced: false` num quadro já desligado é aceito com a política ligada. Mantido de propósito: Admin que recebe papel no quadro atua conforme o papel (como em projeto, §2.6); o PMO converte cartão sem ser membro (ele vê e configura todos os quadros).
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -464,6 +474,8 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 10/12/2026 | E-mail: o Admin cadastra o SMTP numa tela; envio por fila com nova tentativa; sem SMTP, só o aviso dentro do sistema |
 | 10/12/2026 | AUT-05: só os avisos de aprovação (CR aguardando minha aprovação; gate aguardando o patrocinador) ficam travados; risco crítico e issue crítica vencida podem ser silenciados |
 | 10/12/2026 | Status report semanal: segunda-feira a partir das 8h no fuso da organização, projetos ativos com Patrocinador, no sistema e por e-mail, só com indicadores |
+| 10/12/2026 | Fatia 11 (Quadro Operacional): permissão por membros do quadro (tabela nova `ops_board_member`; PMO e Gestor criam; quem cria vira Responsável, o PMO indica; Responsável e PMO configuram; Membros trabalham nos cartões; PMO vê todos; Leitor membro só consulta); família de códigos nova `OPS`; política com `wip_enforced` liga o WIP de todos os quadros e o quadro não desliga; lead = criação → conclusão, cycle = primeira saída da primeira coluna → conclusão, idade = hoje − início do cycle, vazão por semana seg–dom no fuso da org, reaberto conta pela última conclusão; sem horas no cartão na v1; conversão em Simples ou Tradicional deixa o cartão somente leitura e fora das métricas |
+| 10/12/2026 | Aprovadas as escolhas do plano da fatia 11: prioridade Baixa/Média/Alta/Crítica + GUT opcional (ordem: GUT, prioridade, prazo, criação; sem ordem manual); GUT do cartão em `gut_score` com `ops_board_id`; quadro novo com A fazer, Em andamento, Concluído; baixar o WIP abaixo da contagem é aceito; conversão com o formulário preenchido a partir do cartão; solicitante em texto livre; responsável do cartão é membro ativo do quadro |
 | 10/12/2026 | Aprovadas as escolhas do plano da fatia 10: "atribuído a mim" = tarefa, ação da Retro, issue e impedimento com dono (item de backlog não ganha responsável); "Sprint Goal em risco" = saúde da sprint não verde a até 2 dias do término (avisa PO, SM e Developers); "Review aguardando" = no dia do término sem Review registrada (SM e PO); gate aguardando = TAP pronto (G1), baseline pronta (G2), termo pronto (G4); prazo em X dias com X = 2 padrão, por projeto (Gerente/Responsável/PO), e cada usuário liga/desliga tipo × canal; tipo extra "alerta aberto para mim" (cobre SIM-03 e HIB-04); só recebe quem vê o projeto; CR ao patrocinador e ao Gerente quando abaixo do limite; AUT-01 testada pela regra do método (TRD-05), por quem foi desativado e por ação fora do catálogo; senha do SMTP cifrada com `SPREZZA_SECRET_KEY` e tabela `org_smtp` |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
@@ -525,6 +537,15 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
 ## Pendências
+
+- Fatia 11:
+  - `docs/spec/13-modelo-de-dados.md` não foi alterado: faltam `ops_board_member`, `ops_card.priority` como enum e `gut_score.ops_board_id`/`project_id` nulo (alterar só a pedido do Igor, também no Claude Doc).
+  - Perguntas ao Igor: cartão concluído e depois arquivado sai da vazão, do lead e do cycle (hoje sai); as métricas usam o estado atual das colunas (reordenar colunas ou mudar "conclusão" muda o passado).
+  - Lead e cycle consideram só os cartões concluídos dentro das 12 semanas da vazão (escolha de implementação).
+  - Uma pessoa com perfil Leitor pode ser indicada como Responsável do quadro e não consegue configurá-lo (o PMO ainda configura).
+  - Sem notificações nem automações de cartão (a §9.2 não lista), sem correção de registro (COR) de cartão, `custom_fields` do cartão sem tela; o quadro não aparece na busca nem no painel.
+  - Sem teste de concorrência do WIP (há lock advisory por coluna); `createCard` escolhe a primeira coluna antes do lock.
+  - A GUT de cartão convertido é barrada só no serviço (o trigger de somente leitura cobre `ops_card`, não `gut_score`).
 
 - Fatia 10:
   - Status report só sai se a varredura rodar na segunda depois das 8h; com o servidor parado na segunda, a semana não é recuperada. Decidir se deve sair no primeiro dia útil seguinte.

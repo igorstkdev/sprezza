@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   ABSENCE_REASONS,
+  OPS_BOARD_ROLES,
+  OPS_CARD_PRIORITIES,
   BACKLOG_ITEM_KINDS,
   DENSITIES,
   ESTIMATION_MODES,
@@ -818,3 +820,67 @@ export type DashboardFilter = z.infer<typeof dashboardFilterSchema>;
 /** Encerrar projeto Scrum: com Product Goal ativo, o PO diz o resultado. */
 export const scrumCloseSchema = z.object({ goalOutcome: z.enum(["achieved", "abandoned"]).optional() }).default({});
 export const projectCancelSchema = z.object({ reason: z.string().trim().default("") });
+
+// ---------- Fatia 11: Quadro Operacional (§6.2) ----------
+
+const opsTags = z.array(z.string().trim().min(1).max(40)).max(20);
+/** Quadro novo. O PMO indica o Responsável; o Gestor que cria vira o Responsável. */
+export const opsBoardInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  department: z.string().trim().max(120).nullish(),
+  wipEnforced: z.boolean().default(false),
+  ownerPersonId: z.string().uuid().nullish(),
+});
+export type OpsBoardInput = z.infer<typeof opsBoardInputSchema>;
+export const opsBoardUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    department: z.string().trim().max(120).nullable(),
+    wipEnforced: z.boolean(),
+  })
+  .partial()
+  .strict();
+export type OpsBoardUpdate = z.infer<typeof opsBoardUpdateSchema>;
+export const opsMemberInputSchema = z.object({ personId: z.string().uuid(), role: z.enum(OPS_BOARD_ROLES) });
+export type OpsMemberInput = z.infer<typeof opsMemberInputSchema>;
+export const opsColumnInputSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  wipLimit: z.number().int().min(1).max(999).nullish(),
+  isDone: z.boolean().default(false),
+});
+export type OpsColumnInput = z.infer<typeof opsColumnInputSchema>;
+export const opsColumnUpdateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    wipLimit: z.number().int().min(1).max(999).nullable(),
+    isDone: z.boolean(),
+  })
+  .partial()
+  .strict();
+export type OpsColumnUpdate = z.infer<typeof opsColumnUpdateSchema>;
+export const opsColumnOrderSchema = z.object({ columnIds: z.array(z.string().uuid()).min(1).max(50) });
+export const opsCardInputSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  requester: z.string().trim().max(120).nullish(),
+  ownerPersonId: z.string().uuid().nullish(),
+  priority: z.enum(OPS_CARD_PRIORITIES).default("medium"),
+  dueDate: isoDate.nullish(),
+  tags: opsTags.default([]),
+});
+export type OpsCardInput = z.infer<typeof opsCardInputSchema>;
+export const opsCardUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    requester: z.string().trim().max(120).nullable(),
+    ownerPersonId: z.string().uuid().nullable(),
+    priority: z.enum(OPS_CARD_PRIORITIES),
+    dueDate: isoDate.nullable(),
+    tags: opsTags,
+  })
+  .partial()
+  .strict();
+export type OpsCardUpdate = z.infer<typeof opsCardUpdateSchema>;
+export const opsCardMoveSchema = z.object({ columnId: z.string().uuid() });
+/** Converter cartão em projeto: Simples ou Tradicional (§6.2). */
+export const opsCardConvertSchema = projectInputSchema.extend({ type: z.enum(["simple", "traditional"]) });
+export type OpsCardConvertInput = z.infer<typeof opsCardConvertSchema>;

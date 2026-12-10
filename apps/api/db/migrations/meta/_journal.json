@@ -204,6 +204,27 @@
       "when": 1796875367792,
       "tag": "0028_fatia10_automation_run_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796943683817,
+      "tag": "0029_quadro_operacional",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796943695975,
+      "tag": "0030_fatia11_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796944684308,
+      "tag": "0031_fatia11_card_column",
+      "breakpoints": true
     }
   ]
 }

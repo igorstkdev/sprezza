@@ -84,6 +84,14 @@ export const RULES = {
   "AUT-03": "Toda ação de automação grava auditoria com a automação e quem a configurou",
   "AUT-04": "Cadeia de automações limitada a 3 níveis; ciclo é interrompido e gera alerta ao PMO",
   "AUT-05": "Notificação de aprovação pendente não pode ser silenciada",
+  // Fatia 11: Quadro Operacional (§6.2). Família nova aprovada pelo Igor (10/12/2026).
+  "OPS-01": "Com WIP ligado, coluna no limite não recebe cartão",
+  "OPS-02": "Política com WIP ligado vale para todos os quadros; o quadro não desliga",
+  "OPS-03": "Lead time, cycle time, vazão e idade são calculados pelo servidor a partir dos movimentos",
+  "OPS-04": "Quadro tem coluna de conclusão e coluna de trabalho; coluna com cartão não é arquivada",
+  "OPS-05": "Cartão convertido em projeto fica somente leitura e sai das métricas",
+  "OPS-06": "Quadro Operacional fica fora dos indicadores de projeto",
+  "OPS-07": "Quadro só é visto e alterado conforme o papel no quadro",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

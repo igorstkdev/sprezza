@@ -1,5 +1,7 @@
 // Fatia 9a: saúde calculada e declarada (§8.1), Índice de Aderência (§8.4) e pesos do PMO.
 import type { FastifyPluginAsync } from "fastify";
+import { z } from "zod";
+import * as opsBoards from "../services/ops-board-service.js";
 import { adherenceWeightsSchema, declareHealthSchema, withdrawHealthSchema } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
 import * as adherence from "../services/adherence-service.js";
@@ -26,5 +28,10 @@ export const policyRoutes =
     app.get("/adherence-weights", (req) => adherence.getAdherenceWeights(db, authOf(req)));
     app.post("/adherence-weights", (req) =>
       adherence.setAdherenceWeights(db, authOf(req), adherenceWeightsSchema.parse(req.body)),
+    );
+    // Fatia 11: WIP obrigatório em todos os quadros (OPS-02); só o PMO grava.
+    app.get("/wip", (req) => opsBoards.getWipPolicy(db, authOf(req)));
+    app.post("/wip", (req) =>
+      opsBoards.setWipPolicy(db, authOf(req), z.object({ enforced: z.boolean() }).parse(req.body).enforced),
     );
   };

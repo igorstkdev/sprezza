@@ -46,6 +46,8 @@ export const CAPABILITIES = {
   manageAutomations: ["pmo", "manager"],
   /** Servidor de e-mail (SMTP): só o Admin (decisão do Igor, 10/12/2026). */
   manageSmtp: ["admin"],
+  /** Fatia 11: Quadro Operacional. PMO e Gestor criam quadros (decisão do Igor, 10/12/2026). */
+  createOpsBoard: ["pmo", "manager"],
 } as const satisfies Record<string, readonly GlobalRole[]>;
 
 export type Capability = keyof typeof CAPABILITIES;

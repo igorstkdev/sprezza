@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Clock, Mail, Layers, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
+import { Bell, Clock, Kanban, Mail, Layers, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
 import type { Theme } from "@sprezza/shared";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -47,6 +47,9 @@ export function AppLayout() {
           )}
           <NavLink to="/projetos" className={item}>
             <FolderKanban {...icon} /> {t.nav.projects}
+          </NavLink>
+          <NavLink to="/quadros" className={item}>
+            <Kanban {...icon} /> {t.nav.opsBoards}
           </NavLink>
           <NavLink to="/pessoas" className={item}>
             <Users {...icon} /> {t.nav.persons}

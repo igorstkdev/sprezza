@@ -290,3 +290,23 @@ export const CANVAS_TEXT_BLOCKS = [
   "team", "assumptions", "deliverableGroups", "constraints", "risks", "costs",
 ] as const;
 export type CanvasTextBlock = (typeof CANVAS_TEXT_BLOCKS)[number];
+
+// ---------- Fatia 11: Quadro Operacional (§6.2) ----------
+
+/** Papel no quadro (decisão do Igor, 10/12/2026): Responsável configura; Membro trabalha nos cartões. */
+export const OPS_BOARD_ROLES = ["owner", "member"] as const;
+export type OpsBoardRole = (typeof OPS_BOARD_ROLES)[number];
+export const OPS_BOARD_ROLE_LABELS: Record<OpsBoardRole, string> = { owner: "Responsável", member: "Membro" };
+/** Prioridade do cartão: as mesmas quatro da issue. */
+export const OPS_CARD_PRIORITIES = ISSUE_PRIORITIES;
+export type OpsCardPriority = IssuePriority;
+/** Valores do enum gut_entity no banco: a GUT do cartão mora fora de projeto. */
+export const GUT_DB_ENTITIES = ["risk", "issue", "ops_card"] as const;
+/** Colunas do quadro novo (decisão do Igor, 10/12/2026). */
+export const OPS_DEFAULT_COLUMNS = [
+  { name: "A fazer", isDone: false },
+  { name: "Em andamento", isDone: false },
+  { name: "Concluído", isDone: true },
+] as const;
+/** Vazão: semanas mostradas. */
+export const OPS_THROUGHPUT_WEEKS = 12;

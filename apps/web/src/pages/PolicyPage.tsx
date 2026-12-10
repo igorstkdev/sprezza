@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ADHERENCE_ITEM_LABELS, ADHERENCE_ITEMS, type AdherenceWeights, type RuleErrorBody } from "@sprezza/shared";
 import { PageHeader } from "../layout/AppLayout";
 import { useAdherenceWeights, useSaveAdherenceWeights } from "../lib/health";
+import { useSetWipPolicy, useWipPolicy } from "../lib/ops";
 import { asRuleError } from "../lib/format";
 import { Button } from "../components/Button";
 import { BlockedPanel } from "../components/BlockedPanel";
@@ -64,6 +65,41 @@ export function PolicyPage() {
           </Button>
         </div>
       </form>
+      <WipPolicy />
     </>
+  );
+}
+
+/** Fatia 11: WIP obrigatório em todos os Quadros Operacionais (OPS-02). */
+function WipPolicy() {
+  const wip = useWipPolicy();
+  const save = useSetWipPolicy();
+  const toast = useToast();
+  const [error, setError] = useState<RuleErrorBody | null>(null);
+  return (
+    <section className="bg-surface border border-border rounded-lg px-5 py-5 flex flex-col gap-3 max-w-[560px]" aria-label={t.ops.policyWip}>
+      <label className="flex items-start gap-2.5 cursor-pointer">
+        <input
+          type="checkbox"
+          className="mt-0.5 accent-[var(--accent)]"
+          checked={wip.data?.enforced ?? false}
+          disabled={!wip.data || save.isPending}
+          onChange={async (e) => {
+            setError(null);
+            try {
+              await save.mutateAsync(e.target.checked);
+              toast(t.policyPage.saved);
+            } catch (err) {
+              setError(asRuleError(err));
+            }
+          }}
+        />
+        <span className="flex flex-col gap-0.5">
+          <span className="text-label">{t.ops.policyWip}</span>
+          <span className="text-caption text-text-muted">{t.ops.policyWipHint}</span>
+        </span>
+      </label>
+      {error && <BlockedPanel error={error} />}
+    </section>
   );
 }

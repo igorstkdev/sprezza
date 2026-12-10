@@ -21,6 +21,8 @@ import { PolicyPage } from "./pages/PolicyPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { NotificationPrefsPage } from "./pages/NotificationPrefsPage";
 import { SmtpPage } from "./pages/SmtpPage";
+import { OpsBoardsPage } from "./pages/OpsBoardsPage";
+import { OpsBoardPage } from "./pages/OpsBoardPage";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
@@ -52,6 +54,8 @@ export function App() {
             {can("managePortfolio") && <Route path="portfolios" element={<PortfoliosPage />} />}
             <Route path="projetos" element={<ProjectsPage />} />
             <Route path="projetos/:id" element={<ProjectDetailPage />} />
+            <Route path="quadros" element={<OpsBoardsPage />} />
+            <Route path="quadros/:id" element={<OpsBoardPage />} />
             <Route path="pessoas" element={<PersonsPage />} />
             <Route path="pessoas/:id" element={<PersonDetailPage />} />
             <Route path="horas" element={<MyHoursPage />} />

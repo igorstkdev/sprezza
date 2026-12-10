@@ -25,6 +25,7 @@ import { traditionalClosingRoutes } from "./routes/traditional-closing.js";
 import { governanceRoutes } from "./routes/governance.js";
 import { documentRoutes } from "./routes/documents.js";
 import { scrumRoutes } from "./routes/scrum.js";
+import { opsRoutes } from "./routes/ops.js";
 import { dashboardRoutes, portfolioRoutes, programRoutes, projectProgramRoutes } from "./routes/portfolio.js";
 import { healthRoutes, policyRoutes } from "./routes/health.js";
 import { recordBlockedAttempt } from "./services/adherence-service.js";
@@ -232,6 +233,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(notificationRoutes(deps), { prefix: "/api" });
   await app.register(automationRoutes(deps), { prefix: "/api/projects" });
   await app.register(smtpRoutes(deps), { prefix: "/api/admin/smtp" });
+  await app.register(opsRoutes(deps), { prefix: "/api" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);
     const stopMail = scheduleMailQueue(db, app.log);
