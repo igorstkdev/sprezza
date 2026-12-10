@@ -195,6 +195,11 @@ export function getHealth(db: Db, auth: AuthCtx, projectId: string): Promise<Hea
 async function assertDeclarer(tx: Tx, auth: AuthCtx, projectId: string): Promise<void> {
   const a = await projectAccess(tx, auth, projectId);
   assertVisible(a);
+  // Fatia 9b (revisão): a saúde de projeto encerrado ou cancelado está congelada, inclusive a declarada.
+  if (a.status !== "active") {
+    const label = a.status === "cancelled" ? "Cancelado" : "Encerrado";
+    throw new RuleError(422, "VALIDATION", "A saúde deste projeto está congelada.", [`Projeto ativo (situação atual: ${label})`]);
+  }
   if (auth.role === "pmo") return;
   let ok = false;
   if (auth.role !== "viewer") {

@@ -6,6 +6,8 @@ import { AppLayout } from "./layout/AppLayout";
 import { LoginPage } from "./pages/LoginPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { HomePage } from "./pages/HomePage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { PortfoliosPage } from "./pages/PortfoliosPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { PersonsPage } from "./pages/PersonsPage";
 import { PersonDetailPage } from "./pages/PersonDetailPage";
@@ -43,6 +45,8 @@ export function App() {
         ) : (
           <Route element={<AppLayout />}>
             <Route index element={<HomePage />} />
+            {can("viewDashboard") && <Route path="painel" element={<DashboardPage />} />}
+            {can("managePortfolio") && <Route path="portfolios" element={<PortfoliosPage />} />}
             <Route path="projetos" element={<ProjectsPage />} />
             <Route path="projetos/:id" element={<ProjectDetailPage />} />
             <Route path="pessoas" element={<PersonsPage />} />

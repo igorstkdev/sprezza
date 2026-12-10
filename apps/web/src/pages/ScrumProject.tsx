@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { Button } from "../components/Button";
+import { CancelProjectDialog, CloseProjectDialog } from "../components/scrum/ProjectCloseDialogs";
 import { WarningPanel } from "../components/WarningPanel";
 import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { BacklogTab } from "../components/scrum/BacklogTab";
@@ -19,15 +20,18 @@ type Tab = "sprint" | "backlog" | "goal" | "impediments" | "governance" | "membe
 const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "governance", "members", "hours"];
 
 /** Projeto Scrum: cabeçalho do time e abas Sprint · Product Backlog · Product Goal e DoD · Impedimentos · Membros · Horas. Só exibe e chama a API. */
-export function ScrumProject({ projectId }: { projectId: string }) {
+export function ScrumProject({ projectId, status = "active" }: { projectId: string; status?: string }) {
   const [params] = useSearchParams();
   const aba = params.get("aba") as Tab | null;
   const [tab, setTab] = useState<Tab>(aba && TABS.includes(aba) ? aba : "sprint");
   const [roles, setRoles] = useState(false);
   const { session } = useSession();
   const isPmo = session?.user.globalRole === "pmo";
+  const [ending, setEnding] = useState<"close" | "cancel" | null>(null);
   const q = useScrum(projectId);
   const o = q.data;
+  // Só mostra os botões; quem decide é o servidor.
+  const canEnd = status === "active" && (isPmo || !!o?.myRoles.includes("po"));
 
   return (
     <>
@@ -53,15 +57,23 @@ export function ScrumProject({ projectId }: { projectId: string }) {
                 {o.activeGoal?.text ?? <span className="text-text-muted">{t.scrum.noGoal}</span>}
               </dd>
             </div>
-            {isPmo && (
-              <div className="ml-auto flex items-end">
-                <Button onClick={() => setRoles(true)}>{t.scrum.changeRoles}</Button>
+            {(isPmo || canEnd) && (
+              <div className="ml-auto flex items-end gap-2">
+                {isPmo && status === "active" && <Button onClick={() => setRoles(true)}>{t.scrum.changeRoles}</Button>}
+                {canEnd && <Button onClick={() => setEnding("close")}>{t.scrumClose.close}</Button>}
+                {canEnd && (
+                  <Button variant="danger" onClick={() => setEnding("cancel")}>
+                    {t.scrumClose.cancel}
+                  </Button>
+                )}
               </div>
             )}
           </dl>
           <WarningPanel messages={o.warnings.map((w) => w.message)} />
         </div>
       )}
+      {ending === "close" && <CloseProjectDialog projectId={projectId} hasGoal={!!o?.activeGoal} onClose={() => setEnding(null)} />}
+      {ending === "cancel" && <CancelProjectDialog projectId={projectId} onClose={() => setEnding(null)} />}
       {roles && o && <ScrumRolesDialog projectId={projectId} overview={o} onClose={() => setRoles(false)} />}
       <div role="tablist" aria-label={t.scrum.tabsLabel} className="flex gap-1 border-b border-border">
         {TABS.map((k, i) => (

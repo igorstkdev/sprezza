@@ -30,6 +30,13 @@ export const CAPABILITIES = {
   /** Status configuráveis do Simples (§6.1): só o PMO. */
   manageSimpleStatuses: ["pmo"],
   viewFullPortfolio: ["pmo"],
+  /**
+   * Painel do PMO (§8.3), pela linha "Ver portfólio completo" da §2.6: PMO tudo,
+   * Gestor só os seus projetos, Leitor o concedido; Admin e Colaborador não.
+   */
+  viewDashboard: ["pmo", "manager", "viewer"],
+  /** Cadastro de portfólio e programa e o programa do projeto: só o PMO (decisão do Igor, 09/12/2026). */
+  managePortfolio: ["pmo"],
   /** Gestor vê só a auditoria dos seus projetos (checado por projeto). */
   viewAudit: ["admin", "pmo", "manager"],
 } as const satisfies Record<string, readonly GlobalRole[]>;

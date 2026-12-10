@@ -115,7 +115,7 @@ interface CanvasCtx {
 async function canvasCtx(tx: Tx, auth: AuthCtx, projectId: string, lock = false): Promise<CanvasCtx> {
   const a = await governanceReadable(tx, auth, projectId, lock);
   if (a.type === "simple") {
-    return { canEdit: canEditGovernance(auth, a) && a.status !== "closed", canGenerateCharter: false, closedReason: null };
+    return { canEdit: canEditGovernance(auth, a) && a.status === "active", canGenerateCharter: false, closedReason: null };
   }
   if (a.type !== "traditional" && a.type !== "hybrid") {
     throw new RuleError(422, "VALIDATION", "O Project Model Canvas é do Simples e da Iniciação do Tradicional/Híbrido.", [

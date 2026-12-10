@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Próxima fatia: **9b — Painel do PMO, mapa de capacidade, previsão Scrum, encerrar Scrum**, ainda não iniciada
-- Última sessão: 09/12/2026 — fatia 9a (saúde, alertas, Índice de Aderência) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
+- Próxima fatia: **10 — Notificações e automações da v1** (AUT-01 a 05), ainda não iniciada
+- Última sessão: 09/12/2026 — fatia 9b (painel do PMO, capacidade, previsão Scrum, encerrar/cancelar Scrum) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
 
 ## Fatias
 
@@ -22,7 +22,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 8a | Ferramentas de gestão I (registros, Ishikawa, GUT, vínculos) | Concluída | FER-01, 02, 03, 04, 06, 07 | 258 testes (+ 1 `test.todo`; 25 FER) + e2e `slice8.spec.ts` (33 fluxos no total). Ver pendências da fatia 8a |
 | 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Concluída | FER-05 | 273 testes (+ 1 `test.todo`; 15 novos em `FER.documents.rules.test.ts`) + e2e `slice8b.spec.ts` (35 fluxos no total). Ver pendências da fatia 8b |
 | 9a | Saúde, alertas, Índice de Aderência | Concluída | §8.1, §8.2, §8.4 · COR-05 · G4 | 314 testes (26 em `HEALTH.rules`, 15 em `HEALTH.lib`; sem `test.todo`) + e2e `slice9a.spec.ts` (37 fluxos no total). Ver pendências da fatia 9a |
-| 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Não iniciada | §8.3, §8.5 | |
+| 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Concluída | §8.3, §8.4 (painel e ranking), §8.5 · §2.6 (ver portfólio) | 343 testes (20 em `PMO.rules`, 9 em `PMO.lib`) + e2e `slice9b.spec.ts` (39 fluxos no total). Ver pendências da fatia 9b |
 | 10 | Notificações e automações | Não iniciada | — | |
 | 11 | Quadro Operacional | Não iniciada | — | |
 | 12 | Instalador, backup, licença | Não iniciada | — | |
@@ -308,6 +308,23 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Testes:** `HEALTH.lib.test.ts` (G4 a partir do G3, bordas de cada faixa, índice), `HEALTH.rules.test.ts` (Tradicional por EVM, Simples, Scrum com burndown e impedimento, riscos, issues, congelada no encerrado, declarada e permissões, alertas, os cinco itens do índice, COR-05, pesos, imutabilidade e janela) + e2e `slice9a.spec.ts` (declarar saúde; reconhecer alerta que continua até resolver). SIM-04: a geral de um Simples sem tarefas passou de n_a para verde, porque riscos e issues agora se aplicam.
 - **Revisão do spec-reviewer (09/12/2026):** sem achado alto. Corrigido: recusa em `/api/time-entries` passou a contar como tentativa bloqueada; testes novos de saúde congelada, tentativas de usuários diferentes e "o primeiro reconhecimento vale"; 403 exato para quem não reconhece.
 
+## Fatia 9b — o que foi feito
+
+- **Banco:** sem migração. `portfolio` e `program` já existiam com RLS e auditoria desde a fatia 1; o projeto já tinha `program_id`.
+- **Regras puras:** `lib/portfolio.ts` (`percentile`, `velocityForecast`, `capacityWeek`, `deviationWorkdays`). Constantes em `@sprezza/shared` (`VELOCITY_WINDOW` 6, `VELOCITY_MIN_SPRINTS` 3, `CAPACITY_WEEKS` 12, `PROJECT_CANCEL_REASON_MIN` 15) e capacidades `viewDashboard` (PMO, Gestor, Leitor) e `managePortfolio` (PMO).
+- **Serviços:** `portfolio-service` (cadastro de portfólio e programa; programa do projeto; `getDashboard` com as quatro perguntas, filtros e ranking), `forecast-service` (`scopeForecast` por escopo ágil, também no pacote do Híbrido), `scrum-closing-service` (encerrar e cancelar). `assertGovernanceOpen` passou a recusar também o projeto cancelado.
+- **Rotas:** `GET /api/portfolio/dashboard`, `/api/portfolios`, `/api/programs` (GET, POST, PATCH, DELETE), `PATCH /api/projects/:id/program`, `GET .../scrum/forecast`, `POST /api/projects/:id/scrum/close|cancel`. O resumo do projeto traz `programId`, `programName` e `portfolioName`.
+- **Web:** página **Painel** (filtros; Quando termina?, Quanto vai custar?, O que ameaça?, Quem está sobrecarregado?; Aderência por projeto e por gerente), página **Portfólios** (só PMO), programa no cabeçalho do projeto (o PMO liga e desliga), cartão "Previsão de entrega" na aba Product Goal e DoD (também no pacote ágil), "Encerrar projeto" e "Cancelar projeto" no cabeçalho do Scrum. Arquivos `pages/DashboardPage.tsx`, `pages/PortfoliosPage.tsx`, `components/scrum/ProjectCloseDialogs.tsx`, `lib/portfolio.ts`. Capturas nos dois temas em `docs/design/capturas-fatia9b/`.
+- **Testes:** `PMO.lib.test.ts` (percentil, P50/P85, janela de 6, mínimo de 3, capacidade com ausência e feriado), `PMO.rules.test.ts` (quem vê; as quatro perguntas; filtros; ranking; portfólio e programa; previsão; encerrar e cancelar) + e2e `slice9b.spec.ts` (painel com as perguntas na ordem e filtro; PO recusado sem lição e cancelamento com justificativa).
+- **Revisão do spec-reviewer (09/12/2026):** sem achado alto. Corrigido: membros (incluir, alterar, arquivar) e saúde declarada passaram a ser recusados em projeto encerrado ou cancelado; o custo real de Scrum e Simples no painel só vai para o PMO (decisão de 03/12: custo de horas só o PMO vê); o índice de aderência por projeto aparece no painel; teste do cancelado cobre governança, equipe, saúde declarada, sprint, Product Goal, DoD, impedimentos e saída do painel.
+- **Escolhas de implementação (para revisão do Igor):**
+  - pela §2.6, o Admin **não** vê o painel (o plano dizia "PMO e Admin"); "os seus projetos" do Gestor = projetos em que é membro, o mesmo critério da lista de projetos (USR-05);
+  - só projetos ativos entram no painel; no Scrum, o "gerente" (filtro e ranking) é o PO;
+  - EAC principal = BAC/CPI (sem CPI, AC + (BAC − EV)); a faixa usa as três fórmulas;
+  - o mapa de capacidade lista as pessoas alocadas nos projetos do painel, com o total delas em todos os projetos ativos;
+  - o ranking usa o último índice gravado de cada projeto e respeita os filtros;
+  - programa com projeto ligado não é arquivado; o PMO pode ligar programa também a projeto encerrado.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -428,6 +445,10 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 09/12/2026 | Saúde declarada: Gerente (Tradicional/Híbrido), Responsável (Simples), PO (Scrum) e PMO; justificativa ≥ 15; auditada; a calculada continua ao lado |
 | 09/12/2026 | Retirar a saúde declarada também exige justificativa ≥ 15, pelos mesmos papéis; o motivo vai para `audit_log.reason` (migração `0024`, teste "§8 retirar a declaração") |
 | 09/12/2026 | Aprovadas com o plano da 9a: prazo pelo SPI e atraso previsto (dias úteis entre término previsto e da baseline ÷ duração da baseline); 2 ou mais riscos críticos com plano em dia = âmbar; issue crítica = prioridade crítica não resolvida (impedimentos incluídos); saúde congelada em projeto encerrado/cancelado; declaração fica até ser trocada ou retirada; reconhecem o alerta o dono, o Gerente/Responsável e o PMO; tentativa bloqueada = recusa 422 com código de regra em rota de projeto; ranking por gerente na 9b |
+| 09/12/2026 | Encerrar/cancelar projeto Scrum: PO ou PMO; só sem sprint aberta (planejamento a Retro); encerrar exige ao menos 1 lição aprendida; cancelar exige motivo ≥ 15; Product Goal ativo vira abandonado no cancelamento e alcançado ou abandonado (escolha do PO) no encerramento; projeto fica somente leitura, saúde congela, alertas do projeto resolvidos |
+| 09/12/2026 | Previsão Scrum P50/P85: últimas até 6 sprints encerradas (mínimo 3); restante = estimativas dos itens do Product Backlog fora de Feito e Descartado; P50 = restante ÷ mediana da velocity, P85 = restante ÷ velocity no percentil 15; sprints → data pela duração da última sprint; itens sem estimativa contados como aviso; só com a prática de estimativa ligada |
+| 09/12/2026 | Portfólio e programa: cadastro simples pelo PMO (nome; programa ligado a portfólio; arquivar) e campo Programa no projeto, usados nos filtros do painel |
+| 09/12/2026 | Painel do PMO, Scrum e Simples sem baseline/EVM: prazo do Scrum = P85 × término do projeto; Simples = maior término das tarefas abertas × término do projeto; custo = real (horas + despesas) × orçamento, marcado "sem EAC" e fora do total EAC do portfólio |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -489,8 +510,16 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 
 ## Pendências
 
+- Fatia 9b:
+  - Confirmar as escolhas de implementação listadas em "Fatia 9b — o que foi feito".
+  - O CPM de previsão (fatia 5a) agenda tarefa não iniciada a partir de hoje, mesmo antes do início do projeto: um Tradicional com início futuro aparece adiantado no painel e no EVM (no teste, 88 dias úteis). Decidir se o não iniciado deve respeitar o início do projeto.
+  - Velocity usa a estimativa atual do item, não a da época da sprint; restante soma todos os itens (épico e filhos estimados contariam em dobro).
+  - Sem teste da previsão no pacote ágil do Híbrido; no Híbrido, o painel usa o CPM e não a previsão dos pacotes.
+  - A tela do Scrum ainda mostra controles de escrita com o projeto encerrado/cancelado (o servidor recusa); só "Alterar papéis" some.
+  - O preview do app desktop não subiu o Vite nesta sessão (rodado direto, sobe); a conferência visual foi pelo Playwright.
+
 - Fatia 9a:
-  - Para a 9b: painel do PMO (§8.3, com ranking de aderência por gerente), mapa de capacidade com ausência, previsão Scrum P50/P85 (§8.5), encerrar/cancelar projeto Scrum.
+  - ~~Para a 9b: painel do PMO, capacidade, previsão Scrum, encerrar/cancelar Scrum~~ — feito na fatia 9b.
   - `docs/spec/13-modelo-de-dados.md` atualizado a pedido do Igor (09/12/2026): `org_policy`, `project_health`, `adherence_score`, `blocked_attempt`. A aba "Modelo de dados" do Claude Doc da especificação recebeu a mesma mudança.
   - Qualquer pessoa com escrita no projeto pode derrubar o índice repetindo recusas de propósito (2 pontos cada, sem teto): risco inerente à regra aprovada.
   - Correção de registro e reconhecimento de alerta não recalculam a saúde na hora; a varredura corrige em até 15 min. O índice do último dia só fica imutável quando entra o dia seguinte.
@@ -503,7 +532,7 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 - Fatia 2:
   - ~~"Exatamente um alvo" em `time_entry`~~ — feito na fatia 3.
   - Arquivar projeto já reavalia a NUC-06 (fatia 3). Falta o mesmo para a mudança de status do projeto, que ainda não tem tela nem rota (fatias 4+).
-  - Fatia 9: ausência no mapa de capacidade; painel de alertas (reconhecer, dono).
+  - ~~Fatia 9: ausência no mapa de capacidade; painel de alertas (reconhecer, dono)~~ — feito nas fatias 9a e 9b.
   - Sem teste de concorrência para NUC-06. Há lock advisory por pessoa e índice único `alert_open_uq`.
   - Editar ausência não existe (só criar e arquivar).
   - As telas não foram conferidas no tema escuro.

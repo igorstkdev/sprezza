@@ -783,3 +783,38 @@ export const adherenceWeightsSchema = z
   .partial()
   .strict();
 export type AdherenceWeightsInput = z.infer<typeof adherenceWeightsSchema>;
+
+// ---------- Fatia 9b: portfólio, programa, painel do PMO e encerramento do Scrum ----------
+
+export const portfolioInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  description: z.string().trim().nullish(),
+});
+export type PortfolioInput = z.infer<typeof portfolioInputSchema>;
+export const portfolioUpdateSchema = portfolioInputSchema.partial().strict();
+export type PortfolioUpdate = z.infer<typeof portfolioUpdateSchema>;
+
+/** Programa ligado a um portfólio (decisão do Igor, 09/12/2026). */
+export const programInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  portfolioId: z.string().uuid(),
+});
+export type ProgramInput = z.infer<typeof programInputSchema>;
+export const programUpdateSchema = programInputSchema.partial().strict();
+export type ProgramUpdate = z.infer<typeof programUpdateSchema>;
+
+export const projectProgramSchema = z.object({ programId: z.string().uuid().nullable() });
+
+export const dashboardFilterSchema = z.object({
+  portfolioId: z.string().uuid().optional(),
+  programId: z.string().uuid().optional(),
+  department: z.string().trim().min(1).optional(),
+  type: z.enum(PROJECT_TYPES).optional(),
+  managerId: z.string().uuid().optional(),
+  health: z.enum(["green", "amber", "red", "n_a"]).optional(),
+});
+export type DashboardFilter = z.infer<typeof dashboardFilterSchema>;
+
+/** Encerrar projeto Scrum: com Product Goal ativo, o PO diz o resultado. */
+export const scrumCloseSchema = z.object({ goalOutcome: z.enum(["achieved", "abandoned"]).optional() }).default({});
+export const projectCancelSchema = z.object({ reason: z.string().trim().default("") });

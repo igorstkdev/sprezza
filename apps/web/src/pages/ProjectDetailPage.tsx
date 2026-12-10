@@ -18,6 +18,10 @@ import { ImportDialog } from "../components/ImportDialog";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { HealthHeader } from "../components/HealthHeader";
 import { PromoteDialog } from "../components/PromoteDialog";
+import { Dialog } from "../components/Dialog";
+import { SelectField } from "../components/TextField";
+import { useToast } from "../components/Toast";
+import { usePrograms, useSetProjectProgram } from "../lib/portfolio";
 import { useSimpleStatuses, useTasks } from "../lib/tasks";
 import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
@@ -53,6 +57,7 @@ export function ProjectDetailPage() {
           ) : undefined
         }
       />
+      {p && <ProgramLine projectId={id} programId={p.programId ?? null} programName={p.programName ?? null} portfolioName={p.portfolioName ?? null} />}
       {p && <HealthHeader projectId={id} projectType={p.type} />}
       {project.error && <BlockedPanel error={asRuleError(project.error)} />}
       {p &&
@@ -61,7 +66,7 @@ export function ProjectDetailPage() {
         ) : p.type === "traditional" || p.type === "hybrid" ? (
           <TraditionalProject projectId={id} hybrid={p.type === "hybrid"} />
         ) : p.type === "scrum" ? (
-          <ScrumProject projectId={id} />
+          <ScrumProject projectId={id} status={p.status} />
         ) : (
           <>
             <MembersPanel projectId={id} />
@@ -70,6 +75,67 @@ export function ProjectDetailPage() {
         ))}
       {promoting && p && <PromoteDialog projectId={id} startDate={p.startDate ?? null} onClose={() => setPromoting(false)} />}
     </>
+  );
+}
+
+/** "Programa: X · Portfólio" e, para quem gerencia portfólios, troca do programa. O servidor decide. */
+function ProgramLine({ projectId, programId, programName, portfolioName }: { projectId: string; programId: string | null; programName: string | null; portfolioName: string | null }) {
+  const { can } = useSession();
+  const manage = can("managePortfolio");
+  const [open, setOpen] = useState(false);
+  if (!programName && !manage) return null;
+  return (
+    <div className="flex items-center gap-3 text-label">
+      <span className={programName ? "text-text" : "text-text-muted"}>
+        {programName ? t.projectProgram.label(programName, portfolioName ?? "") : t.projectProgram.none}
+      </span>
+      {manage && (
+        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+          {t.projectProgram.change}
+        </Button>
+      )}
+      {open && <ProgramDialog projectId={projectId} current={programId} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+function ProgramDialog({ projectId, current, onClose }: { projectId: string; current: string | null; onClose: () => void }) {
+  const programs = usePrograms();
+  const set = useSetProjectProgram(projectId);
+  const toast = useToast();
+  const [value, setValue] = useState(current ?? "");
+  const [error, setError] = useState<RuleErrorBody | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    try {
+      await set.mutateAsync(value || null);
+      toast(t.projectProgram.saved);
+      onClose();
+    } catch (err) {
+      setError(asRuleError(err));
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} title={t.projectProgram.dialogTitle} description={t.projectProgram.dialogDescription}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <SelectField
+          label={t.projectProgram.select}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          options={[{ value: "", label: t.projectProgram.noProgramOption }, ...(programs.data ?? []).map((g) => ({ value: g.id, label: `${g.name} · ${g.portfolioName}` }))]}
+        />
+        {error && <BlockedPanel error={error} />}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t.common.cancel}</Button>
+          <Button type="submit" variant="primary" disabled={set.isPending}>
+            {t.common.save}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

@@ -24,6 +24,10 @@ export interface ProjectSummary {
   managerPersonId: string | null;
   managerName: string | null;
   promotedFromSimpleAt: string | null;
+  /** Fatia 9b: programa (e portfólio dele), definido pelo PMO. */
+  programId: string | null;
+  programName: string | null;
+  portfolioName: string | null;
   /** Saúde calculada (§8.1); null enquanto o tipo não tem cálculo. */
   health: {
     overall: HealthLevel; schedule: HealthLevel; cost: HealthLevel; sprint: HealthLevel;
@@ -48,6 +52,8 @@ const COLUMNS = sql`p.id, p.code, p.name, p.type, p.status, p.phase,
   p.sponsor_person_id as "sponsorPersonId", (select name from person where id = p.sponsor_person_id) as "sponsorName",
   p.manager_person_id as "managerPersonId", (select name from person where id = p.manager_person_id) as "managerName",
   p.promoted_from_simple_at as "promotedFromSimpleAt",
+  p.program_id as "programId", (select name from program where id = p.program_id) as "programName",
+  (select f.name from program g join portfolio f on f.id = g.portfolio_id where g.id = p.program_id) as "portfolioName",
   (select json_build_object('overall', h.overall, 'schedule', h.schedule, 'cost', h.cost, 'sprint', h.sprint,
             'risks', h.risks, 'issues', h.issues, 'declared', h.declared)
      from project_health h where h.project_id = p.id) as health`;

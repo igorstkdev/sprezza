@@ -132,10 +132,28 @@ async function assertNotRequiredRole(tx: Tx, projectId: string, role: string): P
   }
 }
 
+/**
+ * Fatia 9b (revisão): projeto encerrado ou cancelado é somente leitura, inclusive
+ * a equipe (a sobrecarga do projeto já saiu da NUC-06 no encerramento).
+ */
+async function assertProjectOpen(tx: Tx, projectId: string): Promise<void> {
+  const r = await tx.execute<{ status: string } & Record<string, unknown>>(
+    sql`select status::text as status from project where id = ${projectId}`,
+  );
+  const st = r.rows[0]?.status;
+  if (st && st !== "active") {
+    const label = st === "cancelled" ? "Cancelado" : "Encerrado";
+    throw new RuleError(422, "VALIDATION", `Projeto ${label.toLowerCase()} é somente leitura.`, [
+      `Projeto ativo (situação atual: ${label})`,
+    ]);
+  }
+}
+
 export function addMember(db: Db, auth: AuthCtx, projectId: string, input: MemberInput) {
   assertCan(auth, "manageAllocations");
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
+    await assertProjectOpen(tx, projectId);
     await assertNotRequiredRole(tx, projectId, input.role);
     await assertScrumMember(tx, projectId, input.personId, input.role, true);
     const [p] = await tx.select({ id: person.id }).from(person).where(and(eq(person.id, input.personId), isNull(person.archivedAt)));
@@ -178,6 +196,7 @@ export function updateMember(db: Db, auth: AuthCtx, projectId: string, id: strin
   assertCan(auth, "manageAllocations");
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
+    await assertProjectOpen(tx, projectId);
     const cur = await getOne(tx, projectId, id);
     const row: Partial<typeof projectMember.$inferInsert> = {};
     if (input.allocationPct !== undefined) row.allocationPct = input.allocationPct == null ? null : String(input.allocationPct);
@@ -196,6 +215,7 @@ export function archiveMember(db: Db, auth: AuthCtx, projectId: string, id: stri
   assertCan(auth, "manageAllocations");
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertManagesProject(tx, auth, projectId, "aloca pessoas");
+    await assertProjectOpen(tx, projectId);
     const cur = await getOne(tx, projectId, id);
     await assertNotRequiredRole(tx, projectId, cur.role);
     await assertScrumMember(tx, projectId, cur.personId, cur.role, false);

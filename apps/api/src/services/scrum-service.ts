@@ -64,7 +64,7 @@ export interface ScrumAccess {
 
 const ROLE_LABEL: Record<ScrumRole, string> = { po: "Product Owner", sm: "Scrum Master", dev: "Developer" };
 
-function practicesOf(raw: unknown): ScrumPractices {
+export function practicesOf(raw: unknown): ScrumPractices {
   const p = (raw ?? {}) as Partial<ScrumPractices>;
   return {
     estimation: p.estimation ?? "points",

@@ -31,9 +31,11 @@ export function canEditGovernance(auth: AuthCtx, a: ProjectAccess): boolean {
 }
 
 export function assertGovernanceOpen(a: ProjectAccess): void {
-  if (a.status === "closed") {
-    throw new RuleError(422, "VALIDATION", "Projeto encerrado é somente leitura.", [
-      "Projeto ativo (situação atual: Encerrado); ajustes só por correção de registro do PMO",
+  // Fatia 9b: o projeto Scrum cancelado também fica somente leitura (decisão do Igor, 09/12/2026).
+  if (a.status !== "active") {
+    const label = a.status === "cancelled" ? "Cancelado" : "Encerrado";
+    throw new RuleError(422, "VALIDATION", `Projeto ${label.toLowerCase()} é somente leitura.`, [
+      `Projeto ativo (situação atual: ${label}); ajustes só por correção de registro do PMO`,
     ]);
   }
 }

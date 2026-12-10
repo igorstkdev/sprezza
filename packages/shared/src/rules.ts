@@ -129,3 +129,13 @@ export const ADHERENCE_WINDOW_DAYS = 30;
 export const ADHERENCE_IGNORED_ALERT_DAYS = 5;
 /** Tentativa bloqueada conta a partir da 3ª na mesma regra, mesmo usuário e projeto. */
 export const ADHERENCE_REPEATED_BLOCK_FROM = 3;
+
+// ---------- Fatia 9b: painel do PMO (§8.3), previsão Scrum (§8.5) e encerramento do Scrum ----------
+
+/** Previsão por velocity: últimas até 6 sprints encerradas, mínimo 3 (decisão do Igor, 09/12/2026). */
+export const VELOCITY_WINDOW = 6;
+export const VELOCITY_MIN_SPRINTS = 3;
+/** Mapa de capacidade: semanas a partir da atual. */
+export const CAPACITY_WEEKS = 12;
+/** Cancelar projeto Scrum: motivo com o mesmo mínimo da correção (decisão do Igor, 09/12/2026). */
+export const PROJECT_CANCEL_REASON_MIN = 15;

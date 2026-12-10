@@ -28,6 +28,9 @@ export interface Project {
   phase?: string | null;
   startDate?: string | null;
   endDate?: string | null;
+  programId?: string | null;
+  programName?: string | null;
+  portfolioName?: string | null;
   health?: { overall: string; schedule: string } | null;
 }
 

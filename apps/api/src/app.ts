@@ -25,6 +25,7 @@ import { traditionalClosingRoutes } from "./routes/traditional-closing.js";
 import { governanceRoutes } from "./routes/governance.js";
 import { documentRoutes } from "./routes/documents.js";
 import { scrumRoutes } from "./routes/scrum.js";
+import { dashboardRoutes, portfolioRoutes, programRoutes, projectProgramRoutes } from "./routes/portfolio.js";
 import { healthRoutes, policyRoutes } from "./routes/health.js";
 import { recordBlockedAttempt } from "./services/adherence-service.js";
 import { refreshHealth } from "./services/health-service.js";
@@ -212,6 +213,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
   await app.register(healthRoutes(deps), { prefix: "/api/projects" });
   await app.register(policyRoutes(deps), { prefix: "/api/policy" });
+  await app.register(portfolioRoutes(deps), { prefix: "/api/portfolios" });
+  await app.register(programRoutes(deps), { prefix: "/api/programs" });
+  await app.register(dashboardRoutes(deps), { prefix: "/api/portfolio" });
+  await app.register(projectProgramRoutes(deps), { prefix: "/api/projects" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);
     app.addHook("onClose", async () => stop());

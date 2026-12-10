@@ -12,11 +12,13 @@ import {
   issueUpdateSchema,
   itemWorkStatusSchema,
   productGoalCloseSchema,
+  projectCancelSchema,
   productGoalInputSchema,
   retroActionLinkSchema,
   retroActionStatusSchema,
   retroInputSchema,
   reviewInputSchema,
+  scrumCloseSchema,
   scrumPracticesSchema,
   scrumRolesSchema,
   sprintAddItemSchema,
@@ -26,6 +28,8 @@ import {
 } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
 import * as backlog from "../services/backlog-service.js";
+import * as forecast from "../services/forecast-service.js";
+import * as closing from "../services/scrum-closing-service.js";
 import * as scrum from "../services/scrum-service.js";
 import type { ScopeRef } from "../services/scrum-service.js";
 import * as sprint from "../services/sprint-service.js";
@@ -156,6 +160,9 @@ function mount(app: FastifyInstance, db: AppDeps["db"], P: string) {
     app.patch<ImpP>(P + "/impediments/:impId", (req) =>
       scrum.updateImpediment(db, authOf(req), ref(req), req.params.impId, issueUpdateSchema.parse(req.body ?? {})),
     );
+
+    // Fatia 9b: previsão por velocity (§8.5)
+    app.get<Id>(P + "/forecast", (req) => forecast.getScrumForecast(db, authOf(req), ref(req)));
 }
 
 export const scrumRoutes =
@@ -163,4 +170,11 @@ export const scrumRoutes =
   async (app) => {
     mount(app, db, "/:id/scrum");
     mount(app, db, "/:id/packages/:nodeId/scrum");
+    // Fatia 9b: encerrar e cancelar o projeto Scrum (o pacote ágil segue o Híbrido).
+    app.post<Id>("/:id/scrum/close", (req) =>
+      closing.closeScrumProject(db, authOf(req), req.params.id, scrumCloseSchema.parse(req.body ?? undefined)),
+    );
+    app.post<Id>("/:id/scrum/cancel", (req) =>
+      closing.cancelScrumProject(db, authOf(req), req.params.id, projectCancelSchema.parse(req.body ?? {})),
+    );
   };

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { ESTIMATION_MODES, PRODUCT_GOAL_STATUS_LABELS, SPRINT_LENGTH_MAX_DAYS, SPRINT_LENGTH_MIN_DAYS, type EstimationMode } from "@sprezza/shared";
 import { api } from "../../lib/api";
-import { fmtDate } from "../../lib/format";
+import { asRuleError, fmtDate, fmtNum } from "../../lib/format";
+import { useScrumForecast, type ForecastBand } from "../../lib/portfolio";
 import { scrumUrl, useDod, useGoals, useScrumAction, type ScrumOverview } from "../../lib/scrum";
 import { t } from "../../i18n/pt-BR";
 import { Button } from "../Button";
@@ -17,6 +18,7 @@ export function GoalDodTab({ projectId, overview }: { projectId: string; overvie
   return (
     <>
       <GoalSection projectId={projectId} overview={overview} />
+      <ForecastSection projectId={projectId} />
       <DodSection projectId={projectId} />
       <PracticesSection projectId={projectId} overview={overview} />
     </>
@@ -86,6 +88,63 @@ function GoalSection({ projectId, overview }: { projectId: string; overview: Scr
           ))}
         </ul>
       </div>
+    </section>
+  );
+}
+
+function ForecastBandLine({ label, band }: { label: string; band: ForecastBand | null }) {
+  const f = t.scrumForecast;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-caption text-text-muted">{label}</span>
+      {band && band.sprints !== null && band.finish ? (
+        <span className="text-card-title num">
+          {fmtDate(band.finish)} <span className="text-label text-text-muted">· {f.sprints(band.sprints)}</span>
+        </span>
+      ) : (
+        <span className="text-label text-text-muted">{f.noForecast}</span>
+      )}
+      {band && <span className="text-caption text-text-muted num">{f.velocity(fmtNum(band.velocity, 1))}</span>}
+    </div>
+  );
+}
+
+/** Previsão de entrega (P50/P85) calculada pelo servidor; a tela só exibe. */
+function ForecastSection({ projectId }: { projectId: string }) {
+  const f = t.scrumForecast;
+  const q = useScrumForecast(scrumUrl(projectId));
+  const d = q.data;
+  return (
+    <section className={card} aria-label={f.title}>
+      <h2 className="m-0 text-subtitle">{f.title}</h2>
+      <p className="m-0 text-caption text-text-muted">{f.hint}</p>
+      {q.isLoading && <span className="text-text-muted">{t.common.loading}</span>}
+      {q.error && <BlockedPanel error={asRuleError(q.error)} />}
+      {d?.status === "estimation_off" && <p className="m-0 text-text-muted">{f.off}</p>}
+      {d?.status === "not_enough_sprints" && <p className="m-0 text-text-muted">{f.notEnough(d.needed, d.closedSprints)}</p>}
+      {d?.status === "done" && <p className="m-0 text-text-muted">{f.done}</p>}
+      {d?.status === "ok" && (
+        <>
+          <div className="flex flex-wrap gap-x-10 gap-y-3">
+            <ForecastBandLine label={f.p50} band={d.p50} />
+            <ForecastBandLine label={f.p85} band={d.p85} />
+          </div>
+          <p className="m-0 text-label num">{f.remaining(fmtNum(d.remaining, 1), f.units[d.unit] ?? d.unit)}</p>
+          {d.unestimated > 0 && <p className="m-0 text-label text-warn">{f.unestimated(d.unestimated)}</p>}
+        </>
+      )}
+      {d && d.status !== "estimation_off" && d.velocities.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h3 className="m-0 text-label text-text-muted">{f.history}</h3>
+          <ul className="m-0 p-0 list-none flex flex-wrap gap-x-4 gap-y-1 text-caption">
+            {d.velocities.map((v) => (
+              <li key={v.sprintId} className="num">
+                <span className="text-text-muted">{f.sprintValue(v.number)}:</span> {fmtNum(v.value, 1)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
