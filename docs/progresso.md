@@ -491,7 +491,7 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 
 - Fatia 9a:
   - Para a 9b: painel do PMO (§8.3, com ranking de aderência por gerente), mapa de capacidade com ausência, previsão Scrum P50/P85 (§8.5), encerrar/cancelar projeto Scrum.
-  - `docs/spec/13-modelo-de-dados.md` atualizado a pedido do Igor (09/12/2026): `org_policy`, `project_health`, `adherence_score`, `blocked_attempt`. O Claude Doc da especificação ainda não tem essa mudança.
+  - `docs/spec/13-modelo-de-dados.md` atualizado a pedido do Igor (09/12/2026): `org_policy`, `project_health`, `adherence_score`, `blocked_attempt`. A aba "Modelo de dados" do Claude Doc da especificação recebeu a mesma mudança.
   - Qualquer pessoa com escrita no projeto pode derrubar o índice repetindo recusas de propósito (2 pontos cada, sem teto): risco inerente à regra aprovada.
   - Correção de registro e reconhecimento de alerta não recalculam a saúde na hora; a varredura corrige em até 15 min. O índice do último dia só fica imutável quando entra o dia seguinte.
   - Sem teste do Híbrido ("pior entre os pacotes ágeis" e declaração pelo Gerente do Híbrido); limites da §8.1 ainda não são endurecíveis pela política (sem tela).
