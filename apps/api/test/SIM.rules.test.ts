@@ -325,7 +325,8 @@ describe("SIM-03 tarefa vencida e não concluída gera alerta", () => {
 describe("SIM-04 saúde por prazo (sem EVM)", () => {
   test("SIM-04 projeto Simples aparece na lista com saúde calculada: verde, âmbar (até 10%), vermelho (mais de 10%)", async () => {
     const { orgId, projectId, mgr, pmo } = await scenario();
-    expect(await health(mgr, projectId)).toMatchObject({ overall: "n_a", schedule: "n_a" });
+    // Fatia 9a: riscos e issues valem em todos os tipos, então a geral já é verde sem tarefas.
+    expect(await health(mgr, projectId)).toMatchObject({ overall: "green", schedule: "n_a" });
 
     const y = await orgToday(orgId, -1);
     const later = await orgToday(orgId, 30);

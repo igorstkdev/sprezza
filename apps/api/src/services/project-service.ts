@@ -25,7 +25,10 @@ export interface ProjectSummary {
   managerName: string | null;
   promotedFromSimpleAt: string | null;
   /** Saúde calculada (§8.1); null enquanto o tipo não tem cálculo. */
-  health: { overall: HealthLevel; schedule: HealthLevel } | null;
+  health: {
+    overall: HealthLevel; schedule: HealthLevel; cost: HealthLevel; sprint: HealthLevel;
+    risks: HealthLevel; issues: HealthLevel; declared: HealthLevel | null;
+  } | null;
 }
 
 /** PMO vê todos; os demais, só onde são membros; Leitor também onde tem escopo concedido. */
@@ -45,7 +48,8 @@ const COLUMNS = sql`p.id, p.code, p.name, p.type, p.status, p.phase,
   p.sponsor_person_id as "sponsorPersonId", (select name from person where id = p.sponsor_person_id) as "sponsorName",
   p.manager_person_id as "managerPersonId", (select name from person where id = p.manager_person_id) as "managerName",
   p.promoted_from_simple_at as "promotedFromSimpleAt",
-  (select json_build_object('overall', h.overall, 'schedule', h.schedule)
+  (select json_build_object('overall', h.overall, 'schedule', h.schedule, 'cost', h.cost, 'sprint', h.sprint,
+            'risks', h.risks, 'issues', h.issues, 'declared', h.declared)
      from project_health h where h.project_id = p.id) as health`;
 
 export function listProjects(db: Db, auth: AuthCtx): Promise<ProjectSummary[]> {

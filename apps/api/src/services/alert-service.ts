@@ -5,6 +5,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { can, type AlertSeverity } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { RuleError, notFound } from "../lib/errors.js";
 
 export interface AlertDto {
   id: string;
@@ -17,6 +18,13 @@ export interface AlertDto {
   ownerPersonId: string | null;
   openedAt: string;
   resolvedAt: string | null;
+  /** Fatia 9a (§8.2): reconhecido não some; fica até a condição sumir. */
+  acknowledgedAt: string | null;
+  acknowledgedByName: string | null;
+  ownerName: string | null;
+  projectCode: string | null;
+  projectName: string | null;
+  projectType: string | null;
 }
 
 export interface AlertCondition {
@@ -84,10 +92,54 @@ export function listAlerts(db: Db, auth: AuthCtx, f: { openOnly?: boolean } = {}
     const r = await tx.execute<AlertDto & Record<string, unknown>>(
       sql`select a.id, a.rule_code as "ruleCode", a.severity, a.title, a.entity_type as "entityType",
             a.entity_id as "entityId", a.project_id as "projectId", a.owner_person_id as "ownerPersonId",
-            a.opened_at::text as "openedAt", a.resolved_at::text as "resolvedAt"
-          from alert a where ${sql.join(where, sql` and `)}
+            a.opened_at::text as "openedAt", a.resolved_at::text as "resolvedAt",
+            a.acknowledged_at::text as "acknowledgedAt",
+            (select pe.name from app_user u join person pe on pe.id = u.person_id where u.id = a.acknowledged_by) as "acknowledgedByName",
+            (select name from person where id = a.owner_person_id) as "ownerName",
+            p.code as "projectCode", p.name as "projectName", p.type::text as "projectType"
+          from alert a left join project p on p.id = a.project_id where ${sql.join(where, sql` and `)}
           order by a.resolved_at is not null, a.opened_at desc`,
     );
     return r.rows;
+  });
+}
+
+/**
+ * §8.2: reconhecer não fecha o alerta. Reconhecem o dono, o Gerente/Responsável
+ * do projeto do alerta e o PMO (plano aprovado da 9a). O primeiro reconhecimento vale.
+ */
+export function acknowledgeAlert(db: Db, auth: AuthCtx, id: string): Promise<AlertDto> {
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const r = await tx.execute<{ owner: string | null; projectId: string | null; resolved: boolean; manages: boolean } & Record<string, unknown>>(
+      sql`select a.owner_person_id as owner, a.project_id as "projectId", a.resolved_at is not null as resolved,
+            exists (select 1 from project_member m where m.project_id = a.project_id and m.person_id = ${auth.personId}
+                      and m.role in ('project_manager', 'responsible') and m.archived_at is null) as manages
+          from alert a where a.id = ${id} and a.archived_at is null for update`,
+    );
+    const a = r.rows[0];
+    if (!a) throw notFound("Alerta");
+    const allowed = auth.role === "pmo" || a.owner === auth.personId || (auth.role !== "viewer" && a.manages);
+    if (!allowed) {
+      throw new RuleError(403, "NUC-01", "Só o dono do alerta, o Gerente/Responsável do projeto ou o PMO reconhece.", [
+        "Ser dono do alerta, Gerente/Responsável do projeto ou PMO",
+      ]);
+    }
+    if (a.resolved) {
+      throw new RuleError(422, "VALIDATION", "Este alerta já foi resolvido.", ["Alerta aberto"]);
+    }
+    await tx.execute(
+      sql`update alert set acknowledged_by = ${auth.userId}, acknowledged_at = now()
+          where id = ${id} and acknowledged_at is null`,
+    );
+    const out = await tx.execute<AlertDto & Record<string, unknown>>(
+      sql`select a.id, a.rule_code as "ruleCode", a.severity, a.title, a.entity_type as "entityType",
+            a.entity_id as "entityId", a.project_id as "projectId", a.owner_person_id as "ownerPersonId",
+            a.opened_at::text as "openedAt", a.resolved_at::text as "resolvedAt", a.acknowledged_at::text as "acknowledgedAt",
+            (select pe.name from app_user u join person pe on pe.id = u.person_id where u.id = a.acknowledged_by) as "acknowledgedByName",
+            (select name from person where id = a.owner_person_id) as "ownerName",
+            p.code as "projectCode", p.name as "projectName", p.type::text as "projectType"
+          from alert a left join project p on p.id = a.project_id where a.id = ${id}`,
+    );
+    return out.rows[0]!;
   });
 }

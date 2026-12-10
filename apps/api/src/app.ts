@@ -4,10 +4,10 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import { ZodError } from "zod";
 import { sql } from "drizzle-orm";
-import { createDb, type Db } from "./db/client.js";
+import { createDb, withTx, type Db } from "./db/client.js";
 import { RuleError } from "./lib/errors.js";
 import { SESSION_COOKIE } from "./lib/session.js";
-import type { AuthCtx } from "./lib/auth-context.js";
+import { dbCtx, type AuthCtx } from "./lib/auth-context.js";
 import { createAccessLog, type AccessLog } from "./lib/access-log.js";
 import { FileStore } from "./lib/file-store.js";
 import { resolveSession } from "./services/auth-service.js";
@@ -25,6 +25,9 @@ import { traditionalClosingRoutes } from "./routes/traditional-closing.js";
 import { governanceRoutes } from "./routes/governance.js";
 import { documentRoutes } from "./routes/documents.js";
 import { scrumRoutes } from "./routes/scrum.js";
+import { healthRoutes, policyRoutes } from "./routes/health.js";
+import { recordBlockedAttempt } from "./services/adherence-service.js";
+import { refreshHealth } from "./services/health-service.js";
 import { scheduleDailySweep } from "./services/sweep-service.js";
 
 declare module "fastify" {
@@ -65,6 +68,18 @@ export function authOf(req: FastifyRequest): AuthCtx {
   return req.auth;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Códigos de recusa que não são regra de método (§8.4 conta só regra). */
+const NOT_A_RULE = new Set(["AUTH", "NOT_FOUND", "VALIDATION", "NUC-01", "USR-05"]);
+
+/** Projeto da rota /api/projects/:id/... ou do corpo de /api/time-entries, quando houver. */
+function projectIdOf(req: FastifyRequest): string | null {
+  let id: unknown = null;
+  if (req.url.startsWith("/api/projects/")) id = (req.params as { id?: unknown } | undefined)?.id;
+  else if (req.url.startsWith("/api/time-entries")) id = (req.body as { projectId?: unknown } | undefined)?.projectId;
+  return typeof id === "string" && UUID.test(id) ? id : null;
+}
+
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Sem proxy reverso na instalação local: o IP vem da conexão, não de X-Forwarded-For.
   const app = Fastify({ logger: opts.logger ?? true, trustProxy: false });
@@ -97,8 +112,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     }
   });
 
-  app.setErrorHandler((err, req, reply) => {
+  app.setErrorHandler(async (err, req, reply) => {
     if (err instanceof RuleError) {
+      // §8.4: recusa de regra (422 com código de regra) num projeto entra no Índice de Aderência.
+      const projectId = projectIdOf(req);
+      if (req.auth && projectId && err.status === 422 && !NOT_A_RULE.has(err.code)) {
+        await recordBlockedAttempt(db, req.auth, projectId, err.code).catch((e: unknown) =>
+          req.log.warn({ err: e }, "Não foi possível registrar a tentativa bloqueada"),
+        );
+      }
       return reply.status(err.status).send(err.toBody());
     }
     if (err instanceof ZodError) {
@@ -144,6 +166,27 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return reply.status(500).send({ code: "VALIDATION", message: "Erro interno. Tente de novo.", missing: [] });
   });
 
+  // §8.1: depois de toda escrita bem-sucedida num projeto, a saúde é recalculada
+  // (risco, issue, impedimento, sprint, avanço, horas, despesa, CR...).
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (req.method === "GET" || reply.statusCode >= 300 || !req.auth) return payload;
+    let projectId = projectIdOf(req);
+    if (!projectId && req.url.startsWith("/api/time-entries") && typeof payload === "string") {
+      try {
+        projectId = (JSON.parse(payload) as { projectId?: unknown }).projectId as string | undefined ?? null;
+      } catch {
+        projectId = null;
+      }
+    }
+    if (projectId && UUID.test(projectId)) {
+      const auth = req.auth;
+      await withTx(db, dbCtx(auth), (tx) => refreshHealth(tx, projectId)).catch((e: unknown) =>
+        req.log.warn({ err: e }, "Não foi possível recalcular a saúde do projeto"),
+      );
+    }
+    return payload;
+  });
+
   const deps: AppDeps = { db, cookieSecure: opts.cookieSecure, accessLog: createAccessLog(opts.accessLogPath),
     files: new FileStore(opts.filesDir ?? "data/files"),
   };
@@ -167,6 +210,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(governanceRoutes(deps), { prefix: "/api/projects" });
   await app.register(documentRoutes(deps), { prefix: "/api/projects" });
   await app.register(simpleStatusRoutes(deps), { prefix: "/api/simple-statuses" });
+  await app.register(healthRoutes(deps), { prefix: "/api/projects" });
+  await app.register(policyRoutes(deps), { prefix: "/api/policy" });
   if (opts.dailySweep) {
     const stop = scheduleDailySweep(db, app.log);
     app.addHook("onClose", async () => stop());

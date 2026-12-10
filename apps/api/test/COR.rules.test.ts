@@ -1,6 +1,6 @@
 // Correção de registro (docs/spec/02-nucleo-comum.md §2.4).
 // COR-04 (marca "corrigido" em item baselinado) está em TRD.execution.rules.test.ts
-// (precisa da baseline do Tradicional); COR-05 (Índice de Aderência) depende da fatia 9. Ambos leem as linhas
+// (precisa da baseline do Tradicional); COR-05 (Índice de Aderência) está em HEALTH.rules.test.ts (fatia 9a). Ambos leem as linhas
 // audit_log.action = 'correction' que o teste abaixo garante.
 import { describe, expect, test } from "vitest";
 import { setupSuite } from "./helpers.js";
@@ -138,5 +138,4 @@ describe("COR", () => {
   });
 
   // Regras transferidas (docs/progresso.md, "Regras transferidas").
-  test.todo("COR-05 Índice de Aderência do projeto cai após uma correção — fatia 9");
 });

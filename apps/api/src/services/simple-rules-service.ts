@@ -6,7 +6,7 @@
 // Decisões do Igor (04/12/2026): um alerta por tarefa; dono = responsável da
 // tarefa ou, sem ele, o Responsável do projeto, que também vê o alerta.
 // Canceladas ficam fora da conta da saúde; projeto sem tarefas = n_a; a geral é
-// a pior das dimensões aplicáveis (por enquanto só prazo).
+// a pior das dimensões aplicáveis (fatia 9a: prazo simples, riscos e issues).
 //
 // Escolhas de implementação (para revisão): vencida = término < hoje no fuso
 // da organização e categoria fora de concluída/cancelada; só em projeto ativo.
@@ -16,6 +16,7 @@ import type { Tx } from "../db/client.js";
 import { brDate } from "../lib/format.js";
 import type { WorkCalendar } from "../lib/workdays.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
+import { recomputeHealth } from "./health-service.js";
 
 export const OVERDUE = "SIM-03";
 
@@ -90,33 +91,12 @@ export function scheduleLevel(counted: number, overdue: number): HealthLevel {
   return overdue * 10 <= counted ? "amber" : "red";
 }
 
-const ORDER: HealthLevel[] = ["green", "amber", "red"];
-/** Saúde geral = a pior das dimensões aplicáveis (n_a fica de fora). */
-export function worst(levels: HealthLevel[]): HealthLevel {
-  const applicable = levels.filter((l) => l !== "n_a");
-  if (!applicable.length) return "n_a";
-  return applicable.reduce((a, b) => (ORDER.indexOf(b) > ORDER.indexOf(a) ? b : a));
-}
-
-/** SIM-04: recalcula e grava a saúde do projeto Simples. Ignora outros tipos. */
+/**
+ * SIM-04: recalcula a saúde do projeto Simples. Desde a fatia 9a a conta de
+ * todas as dimensões mora em health-service (Prazo simples + Riscos + Issues).
+ */
 export async function recomputeSimpleHealth(tx: Tx, projectId: string, today: string): Promise<void> {
-  const r = await tx.execute<{ type: string; counted: number; overdue: number } & Record<string, unknown>>(
-    sql`select p.type::text as type,
-          count(t.id) filter (where t.status <> 'cancelled')::int as counted,
-          count(t.id) filter (where t.status not in ('completed', 'cancelled')
-                                and t.planned_finish < ${today}::date)::int as overdue
-        from project p left join task t on t.project_id = p.id and t.archived_at is null
-        where p.id = ${projectId}
-        group by p.type`,
-  );
-  const row = r.rows[0];
-  if (!row || row.type !== "simple") return;
-  const schedule = scheduleLevel(row.counted, row.overdue);
-  const overall = worst([schedule]);
-  await tx.execute(
-    sql`insert into project_health (project_id, schedule, overall, computed_at)
-        values (${projectId}, ${schedule}, ${overall}, now())
-        on conflict (project_id) do update
-          set schedule = excluded.schedule, overall = excluded.overall, computed_at = excluded.computed_at`,
-  );
+  const r = await tx.execute<{ type: string } & Record<string, unknown>>(sql`select type::text as type from project where id = ${projectId}`);
+  if (r.rows[0]?.type !== "simple") return;
+  await recomputeHealth(tx, projectId, today);
 }

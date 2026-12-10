@@ -155,6 +155,20 @@
       "when": 1796779854772,
       "tag": "0021_fatia8b_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796863892313,
+      "tag": "0022_saude_aderencia",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796863894178,
+      "tag": "0023_fatia9a_rls",
+      "breakpoints": true
     }
   ]
 }

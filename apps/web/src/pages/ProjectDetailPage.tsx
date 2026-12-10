@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { RuleErrorBody } from "@sprezza/shared";
 import { api } from "../lib/api";
@@ -16,6 +16,7 @@ import { CanvasTab } from "../components/trad/CanvasTab";
 import { GovernanceTab } from "../components/governance/GovernanceTab";
 import { ImportDialog } from "../components/ImportDialog";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
+import { HealthHeader } from "../components/HealthHeader";
 import { PromoteDialog } from "../components/PromoteDialog";
 import { useSimpleStatuses, useTasks } from "../lib/tasks";
 import { t } from "../i18n/pt-BR";
@@ -52,6 +53,7 @@ export function ProjectDetailPage() {
           ) : undefined
         }
       />
+      {p && <HealthHeader projectId={id} projectType={p.type} />}
       {project.error && <BlockedPanel error={asRuleError(project.error)} />}
       {p &&
         (p.type === "simple" ? (
@@ -76,7 +78,9 @@ const TABS: Tab[] = ["grid", "gantt", "canvas", "governance", "members", "hours"
 
 /** Projeto Simples: Grade · Gantt · Membros · Horas. Só exibe e chama a API. */
 function SimpleProject({ projectId }: { projectId: string }) {
-  const [tab, setTab] = useState<Tab>("grid");
+  const [params] = useSearchParams();
+  const aba = params.get("aba") as Tab | null;
+  const [tab, setTab] = useState<Tab>(aba && TABS.includes(aba) ? aba : "grid");
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);

@@ -481,8 +481,51 @@ export const projectHealth = pgTable("project_health", {
   declared: healthLevelEnum("declared"),
   declaredReason: text("declared_reason"),
   declaredBy: uuid("declared_by").references(() => appUser.id),
+  /** Fatia 9a: quando a saúde foi declarada (a tela mostra a data). */
+  declaredAt: tstz("declared_at"),
   computedAt: tstz("computed_at").notNull().defaultNow(),
 });
+
+/**
+ * Índice de Aderência (§8.4): um valor por projeto e dia, janela de 30 dias.
+ * Resultado de cálculo; o dia passado é imutável (trigger na 0023).
+ */
+export const adherenceScore = pgTable(
+  "adherence_score",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    scoreDate: date("score_date").notNull(),
+    score: numeric("score", { precision: 5, scale: 2 }).notNull(),
+    breakdown: jsonb("breakdown").notNull().default({}),
+    computedAt: tstz("computed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("adherence_score_uq").on(t.projectId, t.scoreDate),
+    check("adherence_score_range", sql`${t.score} between 0 and 100`),
+  ],
+);
+
+/** Recusa de regra num projeto (§8.4: tentativas bloqueadas repetidas). Só INSERT. */
+export const blockedAttempt = pgTable(
+  "blocked_attempt",
+  {
+    id: uuid("id").primaryKey().default(sql`uuid_generate_v7()`),
+    orgId: orgIdColumn(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id),
+    ruleCode: text("rule_code").notNull(),
+    occurredAt: tstz("occurred_at").notNull().defaultNow(),
+  },
+  (t) => [index("blocked_attempt_project_idx").on(t.projectId, t.occurredAt)],
+);
 
 // ---------- alertas (tabela do modelo; painel na fatia 9) ----------
 export const alert = pgTable(

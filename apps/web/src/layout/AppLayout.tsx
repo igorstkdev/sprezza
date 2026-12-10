@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Clock, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
+import { Bell, Clock, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
 import type { Theme } from "@sprezza/shared";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -48,6 +48,9 @@ export function AppLayout() {
           <NavLink to="/horas" className={item}>
             <Clock {...icon} /> {t.nav.myHours}
           </NavLink>
+          <NavLink to="/alertas" className={item}>
+            <Bell {...icon} /> {t.nav.alerts}
+          </NavLink>
           {can("viewCosts") && (
             <NavLink to="/valores-hora" className={item}>
               <Wallet {...icon} /> {t.nav.rateCards}
@@ -56,6 +59,11 @@ export function AppLayout() {
           {can("manageSimpleStatuses") && (
             <NavLink to="/status-simples" className={item}>
               <ListChecks {...icon} /> {t.nav.simpleStatuses}
+            </NavLink>
+          )}
+          {can("managePolicy") && (
+            <NavLink to="/politica" className={item}>
+              <Scale {...icon} /> {t.nav.policy}
             </NavLink>
           )}
           {can("manageUsers") && (

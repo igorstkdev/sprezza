@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Próxima fatia: **9 — Saúde, alertas, painel do PMO**, ainda não iniciada
-- Última sessão: 08/12/2026 — fatia 8b (Ferramentas de gestão II) concluída, revisada pelo spec-reviewer e com os achados corrigidos; fatia 8 completa
+- Próxima fatia: **9b — Painel do PMO, mapa de capacidade, previsão Scrum, encerrar Scrum**, ainda não iniciada
+- Última sessão: 09/12/2026 — fatia 9a (saúde, alertas, Índice de Aderência) concluída, revisada pelo spec-reviewer e com os achados médios corrigidos
 
 ## Fatias
 
@@ -21,7 +21,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 7 | Híbrido | Concluída | HIB-01 a 06 | 233 testes (+ 1 `test.todo`; 26 do Híbrido) + e2e `slice7.spec.ts` (30 fluxos no total). Ver pendências da fatia 7 |
 | 8a | Ferramentas de gestão I (registros, Ishikawa, GUT, vínculos) | Concluída | FER-01, 02, 03, 04, 06, 07 | 258 testes (+ 1 `test.todo`; 25 FER) + e2e `slice8.spec.ts` (33 fluxos no total). Ver pendências da fatia 8a |
 | 8b | Ferramentas de gestão II (documentos, gates, Canvas) | Concluída | FER-05 | 273 testes (+ 1 `test.todo`; 15 novos em `FER.documents.rules.test.ts`) + e2e `slice8b.spec.ts` (35 fluxos no total). Ver pendências da fatia 8b |
-| 9 | Saúde, alertas, painel do PMO | Não iniciada | — | |
+| 9a | Saúde, alertas, Índice de Aderência | Concluída | §8.1, §8.2, §8.4 · COR-05 · G4 | 313 testes (25 em `HEALTH.rules`, 15 em `HEALTH.lib`; sem `test.todo`) + e2e `slice9a.spec.ts` (37 fluxos no total). Ver pendências da fatia 9a |
+| 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Não iniciada | §8.3, §8.5 | |
 | 10 | Notificações e automações | Não iniciada | — | |
 | 11 | Quadro Operacional | Não iniciada | — | |
 | 12 | Instalador, backup, licença | Não iniciada | — | |
@@ -296,6 +297,17 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Testes:** `FER.documents.rules.test.ts` (15) + e2e `slice8b.spec.ts` (documento v1 → v2 com download da v1; Canvas → rascunho do TAP). O e2e achou um bug: a tela manda `null` nos blocos vazios do Canvas e o servidor recusava; o esquema passou a aceitar `null`.
 - **Revisão do spec-reviewer (08/12/2026):** FER-05 e as decisões da 8b OK, sem contorno grave. Corrigido: documento arquivado deixava de ser baixável (agora baixa, como evidência e comprovante); temporário do upload ficava em disco se o envio caísse no meio; testes de COR de versão, Leitor editando/arquivando e download com id de outro projeto ficaram mais firmes.
 
+## Fatia 9a — o que foi feito
+
+- **Banco:** `0022` (Drizzle) cria `adherence_score` (único por projeto e dia, 0–100) e `blocked_attempt`, e a coluna `project_health.declared_at`. A `0023` aplica RLS e grants sem DELETE; `adherence_score_immutable` (dia já sucedido por outro não muda nem some, nem para o dono); `blocked_attempt` só recebe INSERT; `project_health_declared_audit` grava em `audit_log` só a mudança da declaração (o recálculo não gera ruído).
+- **Regras puras:** `lib/health.ts` (faixas de prazo, custo, sprint, riscos, issues, pior dimensão e a conta do índice). Pesos e constantes em `@sprezza/shared` (`ADHERENCE_DEFAULT_WEIGHTS`, `HEALTH_REASON_MIN`…).
+- **Serviços:** `health-service` (`recomputeHealth` por tipo, `getHealth`, `declareHealth`, `clearDeclaredHealth`; o Simples passa a usar o mesmo cálculo), `adherence-service` (contagem na janela de 30 dias no fuso da org, `sweepAdherence`, pesos do PMO, `recordBlockedAttempt`), `alert-service.acknowledgeAlert` e lista de alertas com dono, projeto e reconhecimento. `burndownSeries` extraído do burndown da sprint para a saúde usar a mesma série.
+- **Quando recalcula:** hook `onSend` no `app.ts` depois de toda escrita bem-sucedida em `/api/projects/:id/...` ou `/api/time-entries`, e a varredura (todos os projetos + índice do dia). O `setErrorHandler` grava `blocked_attempt` para recusa 422 com código de regra nessas rotas (fora de VALIDATION, AUTH, NOT_FOUND, NUC-01, USR-05).
+- **Rotas:** `GET /projects/:id/health`, `POST|DELETE /projects/:id/health/declared`, `GET /projects/:id/adherence`, `POST /alerts/:id/acknowledge`, `GET|POST /policy/adherence-weights`. A lista de projetos traz todas as dimensões e a declarada.
+- **Web:** `HealthHeader` no cabeçalho de todo projeto (calculada × declarada, detalhes por dimensão, diálogo de justificativa, Aderência com detalhamento), página **Alertas** (abertos/reconhecidos/resolvidos, reconhecer, atalho "Resolver" por regra via `?aba=`), página **Política** (pesos, só PMO).
+- **Testes:** `HEALTH.lib.test.ts` (G4 a partir do G3, bordas de cada faixa, índice), `HEALTH.rules.test.ts` (Tradicional por EVM, Simples, Scrum com burndown e impedimento, riscos, issues, congelada no encerrado, declarada e permissões, alertas, os cinco itens do índice, COR-05, pesos, imutabilidade e janela) + e2e `slice9a.spec.ts` (declarar saúde; reconhecer alerta que continua até resolver). SIM-04: a geral de um Simples sem tarefas passou de n_a para verde, porque riscos e issues agora se aplicam.
+- **Revisão do spec-reviewer (09/12/2026):** sem achado alto. Corrigido: recusa em `/api/time-entries` passou a contar como tentativa bloqueada; testes novos de saúde congelada, tentativas de usuários diferentes e "o primeiro reconhecimento vale"; 403 exato para quem não reconhece.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -410,6 +422,11 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 08/12/2026 | Evidência de gate é opcional e nunca bloqueia; pode ser acrescentada também depois do gate aprovado, nunca removida |
 | 08/12/2026 | Documentos: sobem e versionam os mesmos papéis da governança (Leitor nunca; projeto encerrado só leitura); quem vê o projeto baixa qualquer versão; qualquer tipo de arquivo até 50 MB; o documento é arquivado, versões nunca apagadas |
 | 08/12/2026 | Evidência de gate pode ser acrescentada também com o projeto encerrado (evidência do G4); o resto do projeto encerrado continua somente leitura |
+| 09/12/2026 | Fatia 9 dividida: 9a = saúde calculada e declarada, alertas (reconhecer, dono, atalho), Índice de Aderência e COR-05; 9b = painel do PMO (4 perguntas, filtros, ranking por gerente), mapa de capacidade com ausência, previsão Scrum P50/P85, encerrar/cancelar projeto Scrum |
+| 09/12/2026 | Saúde "Sprint": burndown × linha ideal no dia. Verde: restante ≤ ideal; âmbar: acima do ideal até 20% do total da sprint; vermelho: acima disso ou impedimento crítico aberto há mais de 2 dias; sem sprint em andamento = n_a; no Híbrido, a pior entre os pacotes ágeis |
+| 09/12/2026 | Índice de Aderência: 100 menos o peso de cada ocorrência nos últimos 30 dias, mínimo 0, uma linha por dia. Pesos padrão: correção −5, alerta sem reconhecer > 5 dias −3, tarefa parada (TRD-17) −2, timebox estourado (SCR-20) −3, tentativa bloqueada da 3ª em diante na mesma regra/usuário/projeto −2 cada; o PMO ajusta |
+| 09/12/2026 | Saúde declarada: Gerente (Tradicional/Híbrido), Responsável (Simples), PO (Scrum) e PMO; justificativa ≥ 15; auditada; a calculada continua ao lado |
+| 09/12/2026 | Aprovadas com o plano da 9a: prazo pelo SPI e atraso previsto (dias úteis entre término previsto e da baseline ÷ duração da baseline); 2 ou mais riscos críticos com plano em dia = âmbar; issue crítica = prioridade crítica não resolvida (impedimentos incluídos); saúde congelada em projeto encerrado/cancelado; declaração fica até ser trocada ou retirada; reconhecem o alerta o dono, o Gerente/Responsável e o PMO; tentativa bloqueada = recusa 422 com código de regra em rota de projeto; ranking por gerente na 9b |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
 - SIM-02:
@@ -464,12 +481,21 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 | NUC-06 | 2 | Depende de alocação por período (`project_member.allocation_pct`) e do alerta de sobrecarga |
 | NUC-07 | 2 | Depende do apontamento de horas (`time_entry`) e do rate card por vigência |
 | COR-04 | 5 | Feita na fatia 5a (`TRD.execution.rules.test.ts`) |
-| COR-05 | 9 | Depende do Índice de Aderência (`adherence_score`); mesma fonte da correção |
+| COR-05 | 9 | Feita na fatia 9a (`HEALTH.rules.test.ts`) |
 | USR-06 | 6 (PO/SM) | Feita: Gerente/Patrocinador na fatia 4, PO e SM na fatia 6 (`USR.rules.test.ts`) |
 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
 ## Pendências
+
+- Fatia 9a:
+  - Para a 9b: painel do PMO (§8.3, com ranking de aderência por gerente), mapa de capacidade com ausência, previsão Scrum P50/P85 (§8.5), encerrar/cancelar projeto Scrum.
+  - Pergunta ao Igor: `docs/spec/13-modelo-de-dados.md` não lista `project_health.declared_at` nem as tabelas como ficaram; atualizar a spec?
+  - Retirar a saúde declarada não pede justificativa (a auditoria grava `reason` nulo); confirmar com o Igor.
+  - Qualquer pessoa com escrita no projeto pode derrubar o índice repetindo recusas de propósito (2 pontos cada, sem teto): risco inerente à regra aprovada.
+  - Correção de registro e reconhecimento de alerta não recalculam a saúde na hora; a varredura corrige em até 15 min. O índice do último dia só fica imutável quando entra o dia seguinte.
+  - Sem teste do Híbrido ("pior entre os pacotes ágeis" e declaração pelo Gerente do Híbrido); limites da §8.1 ainda não são endurecíveis pela política (sem tela).
+  - Atalho "Resolver": todo `SCR-*` vai para a aba Sprint; alertas sem projeto abrem só a lista.
 
 - Fatia 1:
   - Regras transferidas: ver a tabela acima.

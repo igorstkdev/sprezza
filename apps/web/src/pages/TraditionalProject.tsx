@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { PROJECT_PHASE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sprezza/shared";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { Stepper } from "../components/Stepper";
@@ -62,7 +63,9 @@ function AdvancePhase({ projectId, phase, onError }: { projectId: string; phase:
 export function TraditionalProject({ projectId, hybrid = false }: { projectId: string; hybrid?: boolean }) {
   const TABS = hybrid ? ALL_TABS : ALL_TABS.filter((k) => k !== "packages");
   const [presetNode, setPresetNode] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("charter");
+  const [params] = useSearchParams();
+  const aba = params.get("aba") as Tab | null;
+  const [tab, setTab] = useState<Tab>(aba && TABS.includes(aba) ? aba : "charter");
   useEffect(() => {
     if (tab !== "baseline") setPresetNode(null);
   }, [tab]);

@@ -646,32 +646,45 @@ export function burndown(db: Db, auth: AuthCtx, projectId: ScopeRef, id: string)
     const a = await scrumAccess(tx, auth, projectId);
     const sp = await loadSprint(tx, a, id);
     const unit = a.practices.estimation === "none" ? "items" : a.practices.estimation;
-    const r = await tx.execute<{ added: string; done: string | null; estimate: number | null; status: BacklogItemStatus } & Record<string, unknown>>(
-      // Itens da Planning contam desde o início; os incluídos na renegociação (SCR-08), desde o dia em que entraram.
-      sql`select case when si.added_mid_sprint then (si.added_at at time zone o.timezone)::date::text
-                      else ${sp.startDate} end as added,
-                 case when si.outcome = 'returned' then null
-                      else (b.done_at at time zone o.timezone)::date::text end as done,
-                 b.estimate::float8 as estimate, b.status::text as status
-          from sprint_item si join backlog_item b on b.id = si.backlog_item_id
-          join organization o on o.id = app_org_id()
-          where si.sprint_id = ${id} and si.archived_at is null`,
-    );
-    const today = await orgToday(tx);
-    const weight = (x: { estimate: number | null }) => (unit === "items" ? 1 : x.estimate ?? 0);
-    const n = daysBetween(sp.startDate, sp.endDate) + 1;
-    const total = r.rows.filter((x) => x.added <= sp.startDate).reduce((s, x) => s + weight(x), 0);
-    const days = Array.from({ length: n }, (_, i) => {
-      const date = addDays(sp.startDate, i);
-      const remaining =
-        date > today
-          ? null
-          : r.rows.filter((x) => x.added <= date && !(x.done && x.done <= date)).reduce((s, x) => s + weight(x), 0);
-      const ideal = n === 1 ? 0 : Math.round(total * (1 - i / (n - 1)) * 100) / 100;
-      return { date, ideal, remaining };
-    });
+    const { total, days } = await burndownSeries(tx, { id, startDate: sp.startDate, endDate: sp.endDate }, unit, await orgToday(tx));
     return { sprintId: id, unit, total, days };
   });
+}
+
+/**
+ * Série do burndown (também usada pela saúde da sprint, §8.1): restante por
+ * dia até `today` e a linha ideal.
+ */
+export async function burndownSeries(
+  tx: Tx,
+  sp: { id: string; startDate: string; endDate: string },
+  unit: "items" | "points" | "hours",
+  today: string,
+) {
+  const r = await tx.execute<{ added: string; done: string | null; estimate: number | null; status: BacklogItemStatus } & Record<string, unknown>>(
+    // Itens da Planning contam desde o início; os incluídos na renegociação (SCR-08), desde o dia em que entraram.
+    sql`select case when si.added_mid_sprint then (si.added_at at time zone o.timezone)::date::text
+                    else ${sp.startDate} end as added,
+               case when si.outcome = 'returned' then null
+                    else (b.done_at at time zone o.timezone)::date::text end as done,
+               b.estimate::float8 as estimate, b.status::text as status
+        from sprint_item si join backlog_item b on b.id = si.backlog_item_id
+        join organization o on o.id = app_org_id()
+        where si.sprint_id = ${sp.id} and si.archived_at is null`,
+  );
+  const weight = (x: { estimate: number | null }) => (unit === "items" ? 1 : x.estimate ?? 0);
+  const n = daysBetween(sp.startDate, sp.endDate) + 1;
+  const total = r.rows.filter((x) => x.added <= sp.startDate).reduce((s, x) => s + weight(x), 0);
+  const days = Array.from({ length: n }, (_, i) => {
+    const date = addDays(sp.startDate, i);
+    const remaining =
+      date > today
+        ? null
+        : r.rows.filter((x) => x.added <= date && !(x.done && x.done <= date)).reduce((s, x) => s + weight(x), 0);
+    const ideal = n === 1 ? 0 : Math.round(total * (1 - i / (n - 1)) * 100) / 100;
+    return { date, ideal, remaining };
+  });
+  return { total, days };
 }
 
 export type { BacklogItemDto };

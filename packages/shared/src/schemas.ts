@@ -759,3 +759,24 @@ export const canvasBlocksSchema = z
   })
   .strict();
 export type CanvasBlocks = z.infer<typeof canvasBlocksSchema>;
+
+// ---------- Fatia 9a: saúde declarada e pesos do Índice de Aderência ----------
+
+export const declareHealthSchema = z.object({
+  level: z.enum(["green", "amber", "red"]),
+  reason: z.string().trim(),
+});
+export type DeclareHealthInput = z.infer<typeof declareHealthSchema>;
+
+/** Pesos parciais: o que não vier mantém o valor atual. Inteiros de 0 a 100. */
+export const adherenceWeightsSchema = z
+  .object({
+    correction: z.number().int().min(0).max(100),
+    ignoredAlert: z.number().int().min(0).max(100),
+    staleTask: z.number().int().min(0).max(100),
+    timeboxOverrun: z.number().int().min(0).max(100),
+    repeatedBlock: z.number().int().min(0).max(100),
+  })
+  .partial()
+  .strict();
+export type AdherenceWeightsInput = z.infer<typeof adherenceWeightsSchema>;

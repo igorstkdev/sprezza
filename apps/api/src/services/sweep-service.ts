@@ -1,11 +1,13 @@
-// Varredura diária (SIM-03, SIM-04; TRD-16 e TRD-17 na fatia 5a): quando o dia vira, tarefas que venceram
+// Varredura diária (SIM-03, SIM-04; TRD-16 e TRD-17 na fatia 5a; saúde e aderência na 9a): quando o dia vira, tarefas que venceram
 // sem nenhuma escrita precisam do alerta e a saúde muda. Roda em cada
 // organização, no fuso dela, sem usuário no contexto (auditoria sem ator).
 // Idempotente: rodar duas vezes no mesmo dia não abre alerta repetido.
 import { sql } from "drizzle-orm";
 import { withTx, type Db } from "../db/client.js";
 import { sweepTraditional } from "./evm-service.js";
-import { evaluateOverdue, orgToday, recomputeSimpleHealth, OVERDUE } from "./simple-rules-service.js";
+import { sweepAdherence } from "./adherence-service.js";
+import { recomputeHealth } from "./health-service.js";
+import { evaluateOverdue, orgToday, OVERDUE } from "./simple-rules-service.js";
 
 export interface SweepOptions {
   /** Só nos testes: simula o dia. */
@@ -30,12 +32,14 @@ export async function runDailySweep(db: Db, opts: SweepOptions = {}): Promise<{ 
             where a.rule_code = ${OVERDUE} and a.resolved_at is null and a.archived_at is null`,
       );
       await evaluateOverdue(tx, tasks.rows.map((t) => t.id), today);
-      const projects = await tx.execute<{ id: string } & Record<string, unknown>>(
-        sql`select id from project where type = 'simple' and archived_at is null`,
-      );
-      for (const p of projects.rows) await recomputeSimpleHealth(tx, p.id, today);
       // Fatia 5a: previsão, snapshot semanal de EVM (TRD-16) e tarefa parada (TRD-17).
       await sweepTraditional(tx, today);
+      // Fatia 9a: saúde de todos os projetos (§8.1) e Índice de Aderência do dia (§8.4).
+      const projects = await tx.execute<{ id: string } & Record<string, unknown>>(
+        sql`select id from project where archived_at is null`,
+      );
+      for (const p of projects.rows) await recomputeHealth(tx, p.id, today);
+      await sweepAdherence(tx, today);
     });
   }
   return { orgs: orgs.rows.length };

@@ -92,4 +92,6 @@ export const alertRoutes =
     app.get<{ Querystring: { open?: string } }>("/", (req) =>
       alerts.listAlerts(db, authOf(req), { openOnly: req.query.open === "true" }),
     );
+    // Fatia 9a (§8.2): reconhecer não fecha o alerta.
+    app.post<{ Params: { id: string } }>("/:id/acknowledge", (req) => alerts.acknowledgeAlert(db, authOf(req), req.params.id));
   };

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { Button } from "../components/Button";
@@ -19,7 +20,9 @@ const TABS: Tab[] = ["sprint", "backlog", "goal", "impediments", "governance", "
 
 /** Projeto Scrum: cabeçalho do time e abas Sprint · Product Backlog · Product Goal e DoD · Impedimentos · Membros · Horas. Só exibe e chama a API. */
 export function ScrumProject({ projectId }: { projectId: string }) {
-  const [tab, setTab] = useState<Tab>("sprint");
+  const [params] = useSearchParams();
+  const aba = params.get("aba") as Tab | null;
+  const [tab, setTab] = useState<Tab>(aba && TABS.includes(aba) ? aba : "sprint");
   const [roles, setRoles] = useState(false);
   const { session } = useSession();
   const isPmo = session?.user.globalRole === "pmo";

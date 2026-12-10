@@ -95,3 +95,37 @@ export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCKOUT_MINUTES = 15;
 export const SESSION_HOURS = 12;
 export const CORRECTION_REASON_MIN = 15;
+
+// ---------- Fatia 9a: saúde declarada (§8) e Índice de Aderência (§8.4) ----------
+
+/** Justificativa da saúde declarada: mesmo mínimo da correção (decisão do Igor, 09/12/2026). */
+export const HEALTH_REASON_MIN = 15;
+
+/** Itens que reduzem o Índice de Aderência (§8.4). */
+export const ADHERENCE_ITEMS = ["correction", "ignoredAlert", "staleTask", "timeboxOverrun", "repeatedBlock"] as const;
+export type AdherenceItem = (typeof ADHERENCE_ITEMS)[number];
+export type AdherenceWeights = Record<AdherenceItem, number>;
+
+/** Pesos padrão: pontos descontados de 100 por ocorrência (decisão do Igor, 09/12/2026). */
+export const ADHERENCE_DEFAULT_WEIGHTS: AdherenceWeights = {
+  correction: 5,
+  ignoredAlert: 3,
+  staleTask: 2,
+  timeboxOverrun: 3,
+  repeatedBlock: 2,
+};
+
+export const ADHERENCE_ITEM_LABELS: Record<AdherenceItem, string> = {
+  correction: "Correções de registro",
+  ignoredAlert: "Alertas sem reconhecer há mais de 5 dias",
+  staleTask: "Tarefas paradas",
+  timeboxOverrun: "Timeboxes estourados",
+  repeatedBlock: "Tentativas bloqueadas repetidas",
+};
+
+/** Janela do índice, em dias (§8.4). */
+export const ADHERENCE_WINDOW_DAYS = 30;
+/** Alerta "ignorado": aberto e sem reconhecer por mais destes dias (§8.4). */
+export const ADHERENCE_IGNORED_ALERT_DAYS = 5;
+/** Tentativa bloqueada conta a partir da 3ª na mesma regra, mesmo usuário e projeto. */
+export const ADHERENCE_REPEATED_BLOCK_FROM = 3;
