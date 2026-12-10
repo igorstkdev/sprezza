@@ -102,6 +102,8 @@ export const t = {
     dims: { schedule: "Prazo", scheduleSimple: "Prazo simples", cost: "Custo", sprint: "Sprint", risks: "Riscos", issues: "Issues" },
     declare: "Declarar saúde",
     withdraw: "Retirar declaração",
+    withdrawTitle: "Retirar saúde declarada",
+    withdrawDescription: "A declaração sai do cabeçalho e fica só a calculada. Explique por quê.",
     dialogTitle: "Declarar saúde",
     dialogDescription: "A saúde calculada continua visível ao lado da declarada. Explique a diferença.",
     level: "Nível",

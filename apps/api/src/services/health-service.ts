@@ -11,8 +11,8 @@
 //     PMO; justificativa ≥ 15; auditado (trigger da 0023); a calculada continua ao lado.
 //   - Projeto encerrado ou cancelado: a saúde fica congelada no último cálculo.
 import { sql } from "drizzle-orm";
-import { HEALTH_REASON_MIN, type DeclareHealthInput, type HealthLevel } from "@sprezza/shared";
-import { withTx, type Db, type Tx } from "../db/client.js";
+import { HEALTH_REASON_MIN, type DeclareHealthInput, type HealthLevel, type WithdrawHealthInput } from "@sprezza/shared";
+import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
 import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import {
@@ -217,11 +217,7 @@ async function assertDeclarer(tx: Tx, auth: AuthCtx, projectId: string): Promise
 export function declareHealth(db: Db, auth: AuthCtx, projectId: string, input: DeclareHealthInput): Promise<HealthDto> {
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertDeclarer(tx, auth, projectId);
-    if (input.reason.length < HEALTH_REASON_MIN) {
-      throw new RuleError(422, "VALIDATION", "A saúde declarada precisa de justificativa.", [
-        `Justificativa com ao menos ${HEALTH_REASON_MIN} caracteres`,
-      ]);
-    }
+    assertReason(input.reason, "A saúde declarada precisa de justificativa.");
     await refreshHealth(tx, projectId);
     await tx.execute(
       sql`insert into project_health (project_id, declared, declared_reason, declared_by, declared_at)
@@ -234,13 +230,23 @@ export function declareHealth(db: Db, auth: AuthCtx, projectId: string, input: D
   });
 }
 
-export function clearDeclaredHealth(db: Db, auth: AuthCtx, projectId: string): Promise<HealthDto> {
+function assertReason(reason: string, message: string): void {
+  if (reason.length < HEALTH_REASON_MIN) {
+    throw new RuleError(422, "VALIDATION", message, [`Justificativa com ao menos ${HEALTH_REASON_MIN} caracteres`]);
+  }
+}
+
+/** Retirar a declaração: mesmos papéis de quem declara, com justificativa auditada (decisão do Igor, 09/12/2026). */
+export function clearDeclaredHealth(db: Db, auth: AuthCtx, projectId: string, input: WithdrawHealthInput): Promise<HealthDto> {
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertDeclarer(tx, auth, projectId);
+    assertReason(input.reason, "Retirar a saúde declarada precisa de justificativa.");
+    await setAuditTag(tx, null, input.reason);
     await tx.execute(
       sql`update project_health set declared = null, declared_reason = null, declared_by = null, declared_at = null
           where project_id = ${projectId}`,
     );
+    await setAuditTag(tx, null, null);
     return readHealth(tx, projectId);
   });
 }

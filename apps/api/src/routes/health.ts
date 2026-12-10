@@ -1,6 +1,6 @@
 // Fatia 9a: saúde calculada e declarada (§8.1), Índice de Aderência (§8.4) e pesos do PMO.
 import type { FastifyPluginAsync } from "fastify";
-import { adherenceWeightsSchema, declareHealthSchema } from "@sprezza/shared";
+import { adherenceWeightsSchema, declareHealthSchema, withdrawHealthSchema } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
 import * as adherence from "../services/adherence-service.js";
 import * as health from "../services/health-service.js";
@@ -14,7 +14,9 @@ export const healthRoutes =
     app.post<Id>("/:id/health/declared", (req) =>
       health.declareHealth(db, authOf(req), req.params.id, declareHealthSchema.parse(req.body)),
     );
-    app.delete<Id>("/:id/health/declared", (req) => health.clearDeclaredHealth(db, authOf(req), req.params.id));
+    app.delete<Id>("/:id/health/declared", (req) =>
+      health.clearDeclaredHealth(db, authOf(req), req.params.id, withdrawHealthSchema.parse(req.body ?? undefined)),
+    );
     app.get<Id>("/:id/adherence", (req) => adherence.getAdherence(db, authOf(req), req.params.id));
   };
 

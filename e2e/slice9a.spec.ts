@@ -1,5 +1,6 @@
 // Fluxos da fatia 9a (saúde, alertas):
-// (a) o Responsável do Simples declara a saúde com justificativa e vê a calculada e a declarada lado a lado;
+// (a) o Responsável do Simples declara a saúde com justificativa, vê a calculada e a declarada lado a lado
+//     e retira a declaração, também com justificativa;
 // (b) o dono reconhece um alerta de tarefa vencida (SIM-03); ele continua entre os abertos até a tarefa
 //     ser concluída, e então vai para os resolvidos.
 import { expect, test, type Page } from "@playwright/test";
@@ -52,6 +53,14 @@ test("§8 Responsável declara a saúde com justificativa; calculada e declarada
   await expect(page.getByText(REASON)).toBeVisible();
   await expect(page.getByText("Declarada", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/slice9a-saude.png" });
+
+  // Retirar também pede justificativa (decisão do Igor, 09/12/2026).
+  await page.getByRole("button", { name: "Retirar declaração" }).click();
+  const wd = page.getByRole("dialog");
+  await wd.getByLabel("Justificativa").fill("Entrega confirmada pelo fornecedor");
+  await wd.getByRole("button", { name: "Retirar declaração" }).click();
+  await expect(wd).toBeHidden();
+  await expect(page.getByText("Sem declaração")).toBeVisible();
 });
 
 test("§8.2 dono reconhece o alerta; ele continua aberto até a tarefa ser concluída", async ({ page }) => {

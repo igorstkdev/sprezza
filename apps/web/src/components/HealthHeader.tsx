@@ -18,27 +18,16 @@ const tone = (l: HealthLevel) => (l === "green" ? "good" : l === "amber" ? "warn
 /** Saúde calculada × declarada e Índice de Aderência no cabeçalho. Só exibe e chama a API. */
 export function HealthHeader({ projectId, projectType }: { projectId: string; projectType: string }) {
   const { session } = useSession();
-  const toast = useToast();
   const health = useProjectHealth(projectId);
   const adherence = useAdherence(projectId);
-  const withdraw = useWithdrawHealth(projectId);
   const [details, setDetails] = useState(false);
   const [adhOpen, setAdhOpen] = useState(false);
   const [declaring, setDeclaring] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const h = health.data;
   const a = adherence.data;
   const notViewer = session?.user.globalRole !== "viewer";
-
-  async function doWithdraw() {
-    setError(null);
-    try {
-      await withdraw.mutateAsync();
-      toast(t.health.withdrawnToast);
-    } catch (e) {
-      setError(asRuleError(e));
-    }
-  }
 
   const dimKeys = ["schedule", "cost", "sprint", "risks", "issues"] as const;
   const dimLabel = (k: (typeof dimKeys)[number]) => (k === "schedule" && projectType === "simple" ? t.health.dims.scheduleSimple : t.health.dims[k]);
@@ -85,7 +74,7 @@ export function HealthHeader({ projectId, projectType }: { projectId: string; pr
           {notViewer && (
             <>
               {h?.declared && (
-                <Button size="sm" onClick={doWithdraw} disabled={withdraw.isPending}>
+                <Button size="sm" onClick={() => setWithdrawing(true)}>
                   {t.health.withdraw}
                 </Button>
               )}
@@ -136,6 +125,7 @@ export function HealthHeader({ projectId, projectType }: { projectId: string; pr
         </div>
       </Dialog>
 
+      {withdrawing && <WithdrawDialog projectId={projectId} onClose={() => setWithdrawing(false)} onError={setError} />}
       {declaring && <DeclareDialog projectId={projectId} onClose={() => setDeclaring(false)} onError={setError} />}
     </div>
   );
@@ -177,6 +167,43 @@ function DeclareDialog({ projectId, onClose, onError }: { projectId: string; onC
           <Button onClick={onClose}>{t.common.cancel}</Button>
           <Button type="submit" variant="primary" disabled={declare.isPending}>
             {t.health.submit}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** Retirar a declaração pede justificativa (decisão do Igor, 09/12/2026); quem valida é o servidor. */
+function WithdrawDialog({ projectId, onClose, onError }: { projectId: string; onClose: () => void; onError: (e: RuleErrorBody | null) => void }) {
+  const toast = useToast();
+  const withdraw = useWithdrawHealth(projectId);
+  const [reason, setReason] = useState("");
+  const [local, setLocal] = useState<RuleErrorBody | null>(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setLocal(null);
+    try {
+      await withdraw.mutateAsync(reason);
+      onError(null);
+      toast(t.health.withdrawnToast);
+      onClose();
+    } catch (err) {
+      setLocal(asRuleError(err));
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} title={t.health.withdrawTitle} description={t.health.withdrawDescription}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TextAreaField label={t.health.reason} value={reason} onChange={(e) => setReason(e.target.value)} required />
+        <span className="text-caption text-text-muted -mt-2">{t.health.reasonHint.replace("15", String(HEALTH_REASON_MIN))}</span>
+        {local && <BlockedPanel error={local} />}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{t.common.cancel}</Button>
+          <Button type="submit" variant="primary" disabled={withdraw.isPending}>
+            {t.health.withdraw}
           </Button>
         </div>
       </form>

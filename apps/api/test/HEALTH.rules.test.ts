@@ -239,9 +239,33 @@ describe("§8 saúde declarada com justificativa", () => {
     const a = await s.ownerQuery(sc.orgId, "select after from audit_log where entity_type = 'project_health' and entity_id = $1", [sc.projectId]);
     expect(a.rows.some((x) => (x.after as { declared?: string }).declared === "amber")).toBe(true);
 
-    // Retirar a declaração volta a mostrar só a calculada.
-    expect((await s.call(sc.mgr, "DELETE", `/api/projects/${sc.projectId}/health/declared`)).statusCode).toBe(200);
+    // Retirar exige justificativa (decisão do Igor, 09/12/2026): sem ela, recusa e nada muda.
+    const url = `/api/projects/${sc.projectId}/health/declared`;
+    for (const body of [undefined, { reason: "curto" }]) {
+      const r = await s.call(sc.mgr, "DELETE", url, body);
+      expect(r.statusCode, r.body).toBe(422);
+      expect(r.json().missing.join(" ")).toMatch(/15 caracteres/);
+    }
+    expect((await health(sc.viewer, sc.projectId)).declared).toMatchObject({ level: "amber" });
+
+    // Com justificativa, volta a mostrar só a calculada e o motivo vai para a auditoria.
+    const WITHDRAW = "Atraso recuperado na semana passada";
+    expect((await s.call(sc.mgr, "DELETE", url, { reason: WITHDRAW })).statusCode).toBe(200);
     expect((await health(sc.viewer, sc.projectId)).declared).toBeNull();
+    const w = await s.ownerQuery(
+      sc.orgId, "select reason from audit_log where entity_type = 'project_health' and entity_id = $1 and after->>'declared' is null", [sc.projectId],
+    );
+    expect(w.rows.map((x) => x.reason)).toContain(WITHDRAW);
+  });
+
+  test("§8 retirar a declaração: só quem declara, com justificativa", async () => {
+    const sc = await simpleScenario();
+    const url = `/api/projects/${sc.projectId}/health/declared`;
+    expect((await s.call(sc.mgr, "POST", url, { level: "red", reason: REASON })).statusCode).toBe(200);
+    const body = { reason: "Situação normalizada com o fornecedor" };
+    expect((await s.call(sc.colab, "DELETE", url, body)).statusCode).toBe(403);
+    expect((await health(sc.mgr, sc.projectId)).declared).toMatchObject({ level: "red" });
+    expect((await s.call(sc.pmo, "DELETE", url, body)).statusCode).toBe(200);
   });
 
   test("§8 justificativa com menos de 15 caracteres é recusada e nada é gravado", async () => {

@@ -43,7 +43,7 @@ export function useDeclareHealth(projectId: string) {
 export function useWithdrawHealth(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api<unknown>("DELETE", `/api/projects/${projectId}/health/declared`),
+    mutationFn: (reason: string) => api<unknown>("DELETE", `/api/projects/${projectId}/health/declared`, { reason }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["health", projectId] }),
   });
 }

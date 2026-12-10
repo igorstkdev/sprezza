@@ -169,6 +169,13 @@
       "when": 1796863894178,
       "tag": "0023_fatia9a_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796866073317,
+      "tag": "0024_saude_retirada_motivo",
+      "breakpoints": true
     }
   ]
 }

@@ -767,6 +767,9 @@ export const declareHealthSchema = z.object({
   reason: z.string().trim(),
 });
 export type DeclareHealthInput = z.infer<typeof declareHealthSchema>;
+/** Retirar a declaração também pede justificativa (decisão do Igor, 09/12/2026). */
+export const withdrawHealthSchema = z.object({ reason: z.string().trim().default("") }).default({ reason: "" });
+export type WithdrawHealthInput = z.infer<typeof withdrawHealthSchema>;
 
 /** Pesos parciais: o que não vier mantém o valor atual. Inteiros de 0 a 100. */
 export const adherenceWeightsSchema = z
