@@ -317,7 +317,7 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Web:** página **Painel** (filtros; Quando termina?, Quanto vai custar?, O que ameaça?, Quem está sobrecarregado?; Aderência por projeto e por gerente), página **Portfólios** (só PMO), programa no cabeçalho do projeto (o PMO liga e desliga), cartão "Previsão de entrega" na aba Product Goal e DoD (também no pacote ágil), "Encerrar projeto" e "Cancelar projeto" no cabeçalho do Scrum. Arquivos `pages/DashboardPage.tsx`, `pages/PortfoliosPage.tsx`, `components/scrum/ProjectCloseDialogs.tsx`, `lib/portfolio.ts`. Capturas nos dois temas em `docs/design/capturas-fatia9b/`.
 - **Testes:** `PMO.lib.test.ts` (percentil, P50/P85, janela de 6, mínimo de 3, capacidade com ausência e feriado), `PMO.rules.test.ts` (quem vê; as quatro perguntas; filtros; ranking; portfólio e programa; previsão; encerrar e cancelar) + e2e `slice9b.spec.ts` (painel com as perguntas na ordem e filtro; PO recusado sem lição e cancelamento com justificativa).
 - **Revisão do spec-reviewer (09/12/2026):** sem achado alto. Corrigido: membros (incluir, alterar, arquivar) e saúde declarada passaram a ser recusados em projeto encerrado ou cancelado; o custo real de Scrum e Simples no painel só vai para o PMO (decisão de 03/12: custo de horas só o PMO vê); o índice de aderência por projeto aparece no painel; teste do cancelado cobre governança, equipe, saúde declarada, sprint, Product Goal, DoD, impedimentos e saída do painel.
-- **Escolhas de implementação (para revisão do Igor):**
+- **Escolhas de implementação (aprovadas pelo Igor em 09/12/2026):**
   - pela §2.6, o Admin **não** vê o painel (o plano dizia "PMO e Admin"); "os seus projetos" do Gestor = projetos em que é membro, o mesmo critério da lista de projetos (USR-05);
   - só projetos ativos entram no painel; no Scrum, o "gerente" (filtro e ranking) é o PO;
   - EAC principal = BAC/CPI (sem CPI, AC + (BAC − EV)); a faixa usa as três fórmulas;
@@ -448,6 +448,7 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 09/12/2026 | Encerrar/cancelar projeto Scrum: PO ou PMO; só sem sprint aberta (planejamento a Retro); encerrar exige ao menos 1 lição aprendida; cancelar exige motivo ≥ 15; Product Goal ativo vira abandonado no cancelamento e alcançado ou abandonado (escolha do PO) no encerramento; projeto fica somente leitura, saúde congela, alertas do projeto resolvidos |
 | 09/12/2026 | Previsão Scrum P50/P85: últimas até 6 sprints encerradas (mínimo 3); restante = estimativas dos itens do Product Backlog fora de Feito e Descartado; P50 = restante ÷ mediana da velocity, P85 = restante ÷ velocity no percentil 15; sprints → data pela duração da última sprint; itens sem estimativa contados como aviso; só com a prática de estimativa ligada |
 | 09/12/2026 | Portfólio e programa: cadastro simples pelo PMO (nome; programa ligado a portfólio; arquivar) e campo Programa no projeto, usados nos filtros do painel |
+| 09/12/2026 | Aprovadas as escolhas da 9b: Admin não vê o painel (§2.6); "seus projetos" do Gestor = onde é membro; só projetos ativos no painel; no Scrum o gerente é o PO; EAC principal BAC/CPI (sem CPI, AC + (BAC − EV)); capacidade lista quem está alocado nos projetos do painel, com o total em todos os ativos; ranking pelo último índice e com filtros; programa com projeto ligado não é arquivado |
 | 09/12/2026 | Painel do PMO, Scrum e Simples sem baseline/EVM: prazo do Scrum = P85 × término do projeto; Simples = maior término das tarefas abertas × término do projeto; custo = real (horas + despesas) × orçamento, marcado "sem EAC" e fora do total EAC do portfólio |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
@@ -511,7 +512,6 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 ## Pendências
 
 - Fatia 9b:
-  - Confirmar as escolhas de implementação listadas em "Fatia 9b — o que foi feito".
   - O CPM de previsão (fatia 5a) agenda tarefa não iniciada a partir de hoje, mesmo antes do início do projeto: um Tradicional com início futuro aparece adiantado no painel e no EVM (no teste, 88 dias úteis). Decidir se o não iniciado deve respeitar o início do projeto.
   - Velocity usa a estimativa atual do item, não a da época da sprint; restante soma todos os itens (épico e filhos estimados contariam em dobro).
   - Sem teste da previsão no pacote ágil do Híbrido; no Híbrido, o painel usa o CPM e não a previsão dos pacotes.
