@@ -39,7 +39,7 @@ Modelo lógico do Sprezza em PostgreSQL, derivado das seções 2 a 9 da especifi
 | Tabela | Colunas principais | Restrições e regras |
 | --- | --- | --- |
 | `organization` | name, timezone, settings jsonb | Uma por instalação local; o modelo aceita várias (nuvem no futuro) |
-| `org_policy` | org\_id (PK), critical\_risk\_score int = 15, stale\_task\_days int = 5, cr\_sponsor\_threshold numeric, hours\_mandatory bool, wip\_enforced bool, adherence\_weights jsonb | Só endurece regras (política §2.5); só PMO altera |
+| `org_policy` | org\_id (PK), critical\_risk\_score int = 15, stale\_task\_days int = 5, cr\_sponsor\_threshold numeric, hours\_mandatory bool, wip\_enforced bool, adherence\_weights jsonb | Só endurece regras (política §2.5); só PMO altera. `adherence_weights`: pontos por ocorrência (correction, ignoredAlert, staleTask, timeboxOverrun, repeatedBlock; padrão 5, 3, 2, 3, 2), inteiros de 0 a 100 |
 | `work_calendar` | org\_id (PK), workdays smallint\[\] = {1,2,3,4,5}, hours\_per\_day numeric = 8 | Base dos dias úteis do CPM |
 | `holiday` | date, name, source enum(national, manual) | Único (org\_id, date) |
 | `person` | name, email, job\_title, department, hours\_per\_week numeric = 40, active bool | Email único por org; cadastro único de pessoas (§2.1) |
@@ -60,7 +60,7 @@ Modelo lógico do Sprezza em PostgreSQL, derivado das seções 2 a 9 da especifi
 | `portfolio` | name, owner\_person\_id, description |  |
 | `program` | portfolio\_id, name, manager\_person\_id |  |
 | `project` | program\_id null, code, name, type enum(scrum, traditional, hybrid, simple), status enum(active, closed, cancelled), phase enum(initiation, planning, execution, closing, closed) null, sponsor\_person\_id, manager\_person\_id, department, start\_date, end\_date, budget\_total numeric(14,2), description, objectives, tags text\[\], custom\_fields jsonb, promoted\_from\_simple\_at | code único por org; `phase` só em traditional e hybrid; `type` muda apenas de simple para traditional (§6.1) |
-| `project_health` | project\_id (PK), overall, schedule, cost, sprint, risks, issues enum(green, amber, red, n\_a), declared enum null, declared\_reason, declared\_by, computed\_at | Calculado (§8.1); o declarado não substitui o calculado, os dois são exibidos |
+| `project_health` | project\_id (PK), overall, schedule, cost, sprint, risks, issues enum(green, amber, red, n\_a), declared enum null, declared\_reason, declared\_by, declared\_at null, computed\_at | Calculado (§8.1); o declarado não substitui o calculado, os dois são exibidos. Só a mudança da declaração é auditada (declarar e retirar pedem justificativa ≥ 15); congelado em projeto encerrado ou cancelado |
 | `project_member` | project\_id, person\_id, role enum(sponsor, project\_manager, team\_member, product\_owner, scrum\_master, developer, responsible, member, viewer), allocation\_pct numeric, start\_date, end\_date | Único (project\_id, person\_id, role); PO e SM validados por SCR-01 / HIB-02 |
 | `time_entry` | project\_id, person\_id, task\_id null, backlog\_item\_id null, ops\_card\_id null, work\_date, hours numeric(5,2), description, hourly\_rate\_applied numeric(10,2), cost numeric(14,2) | Exatamente um alvo; taxa congelada na data (NUC-07); só membro do projeto e item em andamento (TRD-18) |
 | `expense` | project\_id, wbs\_node\_id null, spent\_on date, amount numeric(14,2), category enum(capex, opex), description, document\_id null | Entra no AC do EVM |
@@ -129,8 +129,8 @@ Impedimentos são registros de `issue` com `kind = impediment` e `sprint_id` pre
 | `notification_pref` | user\_id, kind, channel, enabled | Aprovações pendentes não podem ser desligadas (AUT-05) |
 | `automation` | project\_id null, name, layer smallint (2 ou 3), trigger jsonb, actions jsonb, created\_by, active | Camada 3 em projeto com método só aceita ações sem mudança de estado (AUT-02) |
 | `automation_run` | automation\_id, chain\_id uuid, depth smallint, status enum(ok, refused, loop\_stopped, error), started\_at, finished\_at, detail | depth ≤ 3 (AUT-04) |
-| `adherence_score` | project\_id, score\_date, score numeric(5,2), breakdown jsonb | Janela de 30 dias (§8.4); uma linha por dia |
-| `blocked_attempt` | project\_id, user\_id, rule\_code, occurred\_at | Alimenta o Índice de Aderência (tentativas repetidas na mesma regra) |
+| `adherence_score` | project\_id, score\_date, score numeric(5,2) 0–100, breakdown jsonb, computed\_at | Janela de 30 dias (§8.4); uma linha por dia (único por projeto e data); resultado de cálculo, sem colunas padrão; o dia já sucedido por outro é imutável e nada é apagado |
+| `blocked_attempt` | project\_id, user\_id, rule\_code, occurred\_at | Alimenta o Índice de Aderência (tentativas repetidas na mesma regra, da 3ª em diante por usuário e projeto). Registro só de inclusão: recusa 422 com código de regra em rota de projeto |
 | `license` | org\_id (PK), max\_active\_users int, valid\_until date, signature text | Validada localmente na inicialização e ao ativar usuário |
 
 ### Próximo passo do modelo
