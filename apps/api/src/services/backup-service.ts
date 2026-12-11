@@ -4,8 +4,8 @@
 // feito com a conexão de dono do banco: a RLS do papel da aplicação não deixa
 // ler tudo. Cada dump tem um .json ao lado com versão, migração e autor.
 import { execFile } from "node:child_process";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import pg from "pg";
 import { z } from "zod";
@@ -25,6 +25,12 @@ import { installedMigration, pendingMigrations, runMigrations } from "../db/migr
 
 const run = promisify(execFile);
 
+const UUID_DIR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
+const ATTACHMENT = /^[0-9a-f-]{36}\/[0-9a-f]{64}$/i;
+
+const exists = (p: string) => stat(p).then(() => true, () => false);
+
 export interface BackupConfig {
   /** Pasta dos arquivos de backup. */
   dir: string;
@@ -37,6 +43,12 @@ export interface BackupConfig {
   /** Arquivo de configuração da instalação (retenção). */
   configPath: string;
   appVersion: string;
+  /**
+   * Pasta dos anexos (FER-05). Com ela, o backup leva os anexos: acervo
+   * incremental em <dir>/files (endereçado por conteúdo, como o FileStore) e a
+   * lista dos anexos de cada backup em <nome>.files.json.
+   */
+  filesDir?: string;
   /** Fuso da instalação para o horário do automático. */
   timeZone: string;
   /** Log de operação (backup, restauração, retenção). */
@@ -45,6 +57,8 @@ export interface BackupConfig {
 
 export interface BackupInfo {
   name: string;
+  /** Quantos anexos o backup leva (null: backup sem anexos). */
+  attachments: number | null;
   kind: BackupKind;
   createdAt: string;
   sizeBytes: number;
@@ -150,6 +164,7 @@ export class BackupService {
         kind: ref.kind,
         createdAt: ref.at.toISOString(),
         sizeBytes: st.size,
+        attachments: (await this.manifest(name))?.length ?? null,
         appVersion: side.appVersion ?? null,
         migration: side.migration ?? null,
         createdBy: side.createdBy ?? null,
@@ -175,11 +190,99 @@ export class BackupService {
       c.opsLog?.({ event: "backup_failed", kind, error: (e as Error).message });
       throw new RuleError(500, "INS-05", "O backup falhou.", [`pg_dump: ${(e as { stderr?: string }).stderr?.trim() || (e as Error).message}`]);
     }
+    // Anexos depois do dump: todo arquivo citado pelo banco já está em disco
+    // (o arquivo é gravado antes do registro; anexo nunca é apagado nem muda).
+    const attachments = await this.copyAttachments(name);
     const side: Sidecar = { appVersion: c.appVersion, migration, createdBy };
     await writeFile(`${file}.json`, JSON.stringify(side, null, 2));
     const st = await stat(file);
-    c.opsLog?.({ event: "backup", kind, name, sizeBytes: st.size, createdBy });
-    return { name, kind, createdAt: parseBackupFileName(name)!.at.toISOString(), sizeBytes: st.size, ...side };
+    c.opsLog?.({ event: "backup", kind, name, sizeBytes: st.size, attachments, createdBy });
+    return { name, kind, createdAt: parseBackupFileName(name)!.at.toISOString(), sizeBytes: st.size, attachments, ...side };
+  }
+
+  private get pool(): string {
+    return join(this.c.dir, "files");
+  }
+
+  /** Anexos da pasta (<org>/<sha256>), sem os temporários de upload. */
+  private async attachmentList(): Promise<string[]> {
+    const root = this.c.filesDir;
+    if (!root) return [];
+    const out: string[] = [];
+    let orgs: string[];
+    try {
+      orgs = await readdir(root);
+    } catch {
+      return [];
+    }
+    for (const org of orgs) {
+      if (!UUID_DIR.test(org)) continue;
+      for (const f of await readdir(join(root, org))) if (SHA256.test(f)) out.push(`${org}/${f}`);
+    }
+    return out.sort();
+  }
+
+  /** Copia para o acervo os anexos que ainda não estão lá; grava a lista do backup. */
+  private async copyAttachments(name: string): Promise<number | null> {
+    const c = this.c;
+    if (!c.filesDir) return null;
+    const list = await this.attachmentList();
+    for (const rel of list) {
+      const target = join(this.pool, rel);
+      if (await exists(target)) continue;
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(join(c.filesDir, rel), `${target}.tmp`);
+      await rename(`${target}.tmp`, target);
+    }
+    await writeFile(join(c.dir, `${name}.files.json`), JSON.stringify(list));
+    return list.length;
+  }
+
+  private async manifest(name: string): Promise<string[] | null> {
+    try {
+      return JSON.parse(await readFile(join(this.c.dir, `${name}.files.json`), "utf8")) as string[];
+    } catch {
+      return null;
+    }
+  }
+
+  /** Repõe na pasta de anexos os arquivos do backup que faltarem (os demais ficam). */
+  private async restoreAttachments(name: string): Promise<number> {
+    const c = this.c;
+    const list = await this.manifest(name);
+    if (!c.filesDir || !list) return 0;
+    let restored = 0;
+    for (const rel of list) {
+      if (!ATTACHMENT.test(rel)) continue;
+      const target = join(c.filesDir, rel);
+      if (await exists(target)) continue;
+      const source = join(this.pool, rel);
+      if (!(await exists(source))) {
+        throw new RuleError(500, "INS-05", "O backup está incompleto: falta um anexo no acervo.", [`Anexo ${rel} em ${this.pool}`]);
+      }
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(source, `${target}.tmp`);
+      await rename(`${target}.tmp`, target);
+      restored++;
+    }
+    return restored;
+  }
+
+  /** INS-06: apaga do acervo os anexos que nenhum backup restante usa. */
+  private async pruneAttachments(): Promise<number> {
+    if (!(await exists(this.pool))) return 0;
+    const keep = new Set<string>();
+    for (const b of await this.list()) for (const rel of (await this.manifest(b.name)) ?? []) keep.add(rel);
+    let removed = 0;
+    for (const org of await readdir(this.pool)) {
+      if (!UUID_DIR.test(org)) continue;
+      for (const f of await readdir(join(this.pool, org))) {
+        if (keep.has(`${org}/${f}`)) continue;
+        await rm(join(this.pool, org, f), { force: true });
+        removed++;
+      }
+    }
+    return removed;
   }
 
   /** Backup de um tipo (CLI de atualização: pre-update). */
@@ -196,8 +299,12 @@ export class BackupService {
       for (const b of expired) {
         await rm(join(this.c.dir, b.name), { force: true });
         await rm(join(this.c.dir, `${b.name}.json`), { force: true });
+        await rm(join(this.c.dir, `${b.name}.files.json`), { force: true });
       }
-      if (expired.length) this.c.opsLog?.({ event: "retention", retentionDays, removed: expired.map((b) => b.name) });
+      const prunedAttachments = expired.length ? await this.pruneAttachments() : 0;
+      if (expired.length) {
+        this.c.opsLog?.({ event: "retention", retentionDays, removed: expired.map((b) => b.name), prunedAttachments });
+      }
       return expired.map((b) => b.name);
     });
   }
@@ -235,6 +342,8 @@ export class BackupService {
         ]);
       }
       const pre = await this.dump("pre-restore", actor.username);
+      // Anexos antes do banco: o banco restaurado nunca aponta para arquivo ausente.
+      const attachments = await this.restoreAttachments(name);
       this.maintenance = true;
       // Restaura num banco temporário e só troca os nomes se tudo deu certo:
       // em falha, o banco em uso fica intacto. (pg_restore --clean não
@@ -281,7 +390,7 @@ export class BackupService {
         } finally {
           await after.end();
         }
-        c.opsLog?.({ event: "restore", name, preRestore: pre.name, by: actor.username });
+        c.opsLog?.({ event: "restore", name, preRestore: pre.name, attachments, by: actor.username });
         return { preRestore: pre.name };
       } finally {
         await server.end().catch(() => undefined);

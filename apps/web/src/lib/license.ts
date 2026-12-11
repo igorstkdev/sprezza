@@ -26,6 +26,8 @@ export interface BackupInfo {
   kind: "auto" | "manual" | "pre-restore" | "pre-update";
   createdAt: string;
   sizeBytes: number;
+  /** Anexos levados pelo backup (null: backup só do banco). */
+  attachments: number | null;
   appVersion: string;
   migration: string;
   createdBy: string | null;

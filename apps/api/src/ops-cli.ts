@@ -32,6 +32,7 @@ function backupService(): BackupService {
     ownerUrl: cfg.databaseOwnerUrl,
     appUrl: cfg.databaseUrl,
     configPath: cfg.configPath,
+    filesDir: cfg.filesDir,
     appVersion,
     timeZone: cfg.timeZone,
     opsLog: (e) => opsLog.info(e),

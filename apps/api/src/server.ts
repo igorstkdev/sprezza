@@ -27,6 +27,7 @@ const app = await buildApp({
           ownerUrl: cfg.databaseOwnerUrl,
           appUrl: cfg.databaseUrl,
           configPath: cfg.configPath,
+          filesDir: cfg.filesDir,
           appVersion,
           timeZone: cfg.timeZone,
           ...(opsLog ? { opsLog: (e: Record<string, unknown>) => opsLog.info(e) } : {}),

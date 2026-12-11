@@ -134,6 +134,7 @@ export function BackupsPage() {
                   <th className={th}>{t.backups.when}</th>
                   <th className={th}>{t.backups.kind}</th>
                   <th className={`${th} text-right`}>{t.backups.size}</th>
+                  <th className={`${th} text-right`}>{t.backups.attachments}</th>
                   <th className={th}>{t.backups.version}</th>
                   <th className={th}>{t.backups.by}</th>
                   <th className={th}><span className="sr-only">{t.backups.actions}</span></th>
@@ -150,6 +151,7 @@ export function BackupsPage() {
                     <td className={`${td} num`}>{fmtWhen(b.createdAt)}</td>
                     <td className={td}>{t.backups.kinds[b.kind] ?? b.kind}</td>
                     <td className={`${td} num text-right`}>{fmtNum(b.sizeBytes / (1024 * 1024))} MB</td>
+                    <td className={`${td} num text-right`}>{b.attachments ?? "—"}</td>
                     <td className={`${td} num`}>{b.appVersion}</td>
                     <td className={td}>{b.createdBy ?? "—"}</td>
                     <td className={`${td} text-right`}>

@@ -2,7 +2,7 @@
 // e retenção (INS-04 a 06), contra Postgres real.
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm, writeFile, copyFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile, copyFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -223,10 +223,11 @@ describe.skipIf(!hasPg)("INS — backup e restauração", () => {
       ownerUrl: db.ownerUrl,
       appUrl: db.appUrl,
       configPath: join(dir, "sprezza.config.json"),
+      filesDir: join(dir, "anexos"),
       appVersion: "0.0.0-test",
       timeZone: "America/Sao_Paulo",
     };
-    app = await buildApp({ databaseUrl: db.appUrl, cookieSecure: false, logger: false, filesDir: join(dir, "files"), backup: cfg });
+    app = await buildApp({ databaseUrl: db.appUrl, cookieSecure: false, logger: false, filesDir: join(dir, "anexos"), backup: cfg });
     owner = new pg.Pool({ connectionString: db.ownerUrl });
     owner.on("error", () => undefined); // a restauração derruba as conexões
     orgId = await createOrg(owner, "Org Backup");
@@ -349,5 +350,39 @@ describe.skipIf(!hasPg)("INS — backup e restauração", () => {
     const t = await p.query("select to_regclass('public.organization') as t");
     await p.end();
     expect(t.rows[0].t).toBeNull();
+  });
+  test("INS-05 o backup leva os anexos e a restauração repõe os que faltam", async () => {
+    const c = await loginB(admin);
+    const sha = "a".repeat(64);
+    const rel = join(orgId, sha);
+    await mkdir(join(cfg.filesDir!, orgId), { recursive: true });
+    await writeFile(join(cfg.filesDir!, rel), "conteúdo do anexo");
+    const made = await callB(c, "POST", "/api/backups");
+    expect(made.json().attachments).toBeGreaterThanOrEqual(1);
+    expect(existsSync(join(dir, "files", rel))).toBe(true);
+
+    // o anexo some do servidor; restaurar o backup o devolve
+    await rm(join(cfg.filesDir!, rel));
+    const name = made.json().name as string;
+    const res = await callB(c, "POST", `/api/backups/${name}/restore`, { confirm: name });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(await readFile(join(cfg.filesDir!, rel), "utf8")).toBe("conteúdo do anexo");
+  });
+
+  test("INS-06 a retenção apaga do acervo os anexos que nenhum backup restante usa", async () => {
+    const c = await loginB(admin);
+    const shaOld = "b".repeat(64);
+    const oldName = backupFileName(new Date("2020-03-01T05:00:00Z"), "auto");
+    await writeFile(join(dir, oldName), "");
+    await writeFile(join(dir, `${oldName}.files.json`), JSON.stringify([`${orgId}/${shaOld}`]));
+    await mkdir(join(dir, "files", orgId), { recursive: true });
+    await writeFile(join(dir, "files", orgId, shaOld), "só do backup antigo");
+
+    const ok = await callB(c, "PATCH", "/api/backups/settings", { retentionDays: 7 });
+    expect(ok.statusCode).toBe(200);
+    expect(existsSync(join(dir, oldName))).toBe(false);
+    expect(existsSync(join(dir, "files", orgId, shaOld))).toBe(false);
+    // o anexo citado por um backup recente fica
+    expect(existsSync(join(dir, "files", orgId, "a".repeat(64)))).toBe(true);
   });
 });
