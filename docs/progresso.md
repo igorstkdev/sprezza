@@ -359,6 +359,13 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Anexos no backup (decisão do Igor, 10/12/2026):** o backup leva também a pasta de anexos (FER-05), de forma incremental: acervo único `backups/files/<org>/<sha256>` (os anexos são imutáveis e endereçados por conteúdo) e a lista de cada backup em `<nome>.files.json`. A restauração repõe os anexos que faltam antes de trocar o banco; a retenção apaga do acervo o que nenhum backup restante usa. Coluna "Anexos" na tela. Testes INS-05 e INS-06 com anexos.
 - **Revisão do spec-reviewer (10/12/2026):** sem regra faltando. Corrigido: gravação atômica do arquivo de configuração; backup sem versão tem mensagem própria; ACL também em `backups` e `files`; função SQL não usada removida; conferido no bundle que a chave de desenvolvimento não vale.
 
+## Demonstração (11/12/2026, pedido do Igor)
+
+- `apps/api/src/demo/demo-scenario.ts`: distribuidora fictícia com 11 pessoas (6 com acesso, senha `Demo-Sprezza-2026`) e um projeto de cada tipo, criados pela API com o papel certo (regras, auditoria e indicadores valem): **DEMO-ERP** Tradicional em Execução (TAP, EAP com 2 entregas e 6 tarefas, RACI, riscos, baseline, avanço, horas e despesas de consultoria, issue e decisão; saúde âmbar), **DEMO-APP** Scrum (DoD, objetivo do produto, 10 itens, 2 sprints encerradas com Review e Retro, 3ª em andamento), **DEMO-B2B** Híbrido (pacote preditivo e pacote ágil com sprint), **DEMO-EVT** Simples (8 tarefas com grupos e dependências, uma vencida) e o quadro **Service Desk de TI** (11 cartões com histórico de 6 semanas). Datas relativas a hoje (dias úteis).
+- Gravado direto (como o seed): pessoas, usuários, valor/hora e o recuo das datas dos movimentos do quadro (para lead/cycle time realistas).
+- `ops-cli demo [--org-id]` na instalação; `pnpm --filter @sprezza/api db:demo [--new-org "Nome"]` no desenvolvimento; teste `DEMO.test.ts`.
+- Os usuários da demonstração ocupam 6 vagas da licença; carregar de novo é recusado.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |

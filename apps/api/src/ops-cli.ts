@@ -4,6 +4,7 @@
 //   ops-cli backup   — backup manual (ou --kind pre-update)
 //   ops-cli update   — backup "pre-update" e depois as migrações (INS-05)
 //   ops-cli check    — confere conexão, migrações pendentes e licença
+//   ops-cli demo     — carrega o cenário de demonstração (um projeto de cada tipo)
 // Lê a configuração de SPREZZA_CONFIG (instalação) ou das variáveis de ambiente.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +19,8 @@ import { pendingMigrations, runMigrations } from "./db/migrate.js";
 import { createOrg, createUser, saveLicense } from "./db/seed.js";
 import { BackupService, updateInstallation } from "./services/backup-service.js";
 import { createAccessLog } from "./lib/access-log.js";
+import { runDemo } from "./demo/run-demo.js";
+import { DEMO_PASSWORD } from "./demo/demo-scenario.js";
 
 const cfg = loadInstallConfig();
 const appVersion = process.env.SPREZZA_VERSION ?? "dev";
@@ -147,11 +150,23 @@ try {
       console.log(`Backup antes da atualização: ${r.backup}. Migrações aplicadas: ${r.applied}.`);
       break;
     }
+    case "demo": {
+      const { values } = parseArgs({ args: rest, options: { "org-id": { type: "string" } } });
+      const r = await runDemo({
+        ownerUrl: cfg.databaseOwnerUrl,
+        appUrl: cfg.databaseUrl,
+        ...(values["org-id"] ? { orgId: values["org-id"] } : {}),
+        log: (m) => console.log(`- ${m}`),
+      });
+      console.log(`Demonstração carregada em "${r.orgName}". Senha de todos os usuários: ${DEMO_PASSWORD}`);
+      for (const u of r.users) console.log(`  ${u.username.padEnd(16)} ${u.name} (${u.role})`);
+      break;
+    }
     case "check":
       process.exitCode = await check();
       break;
     default:
-      console.error("Comandos: init | backup [--kind manual|pre-update] | update | check");
+      console.error("Comandos: init | backup [--kind manual|pre-update] | update | check | demo [--org-id <uuid>]");
       process.exitCode = 2;
   }
 } catch (e) {
