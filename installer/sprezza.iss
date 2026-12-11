@@ -44,6 +44,13 @@ Root: HKLM; Subkey: "Software\Sprezza"; ValueType: string; ValueName: "HttpsPort
 [Icons]
 Name: "{group}\Abrir o Sprezza"; Filename: "https://localhost:{code:GetHttpsPort}/"
 
+[UninstallDelete]
+; Gravados pelo install.ps1 (não pelo instalador): XML e logs do WinSW.
+Type: files; Name: "{app}\service\SprezzaAPI.xml"
+Type: files; Name: "{app}\service\*.log"
+Type: dirifempty; Name: "{app}\service"
+Type: dirifempty; Name: "{app}"
+
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall.ps1"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "SprezzaServicos"
 
