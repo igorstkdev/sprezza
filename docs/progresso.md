@@ -556,6 +556,7 @@ USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `v
 ## Pendências
 
 - Fatia 12:
+  - Teste do Igor nesta máquina (10/12/2026): a instalação com serviços funcionou; rodar o `.exe` de novo (atualização) falhou no `winsw refresh` (não existe no WinSW 2.12) e deixou a API parada. Corrigido; o assistente também passou a recusar pasta de dados que já tenha conteúdo (o teste usou `A:\Arquivos de Programas`).
   - **Instalação limpa numa máquina Windows nova** (critério da §12.1): este Windows é Home, sem Windows Sandbox nem Hyper-V; o teste fica com o Igor, pelo roteiro `installer/TESTE-INSTALACAO.md`. O caminho com serviços (`pg_ctl register`, WinSW, firewall, ACL) não foi executado aqui (exige elevação).
   - Anexos no backup (decisão do Igor): acervo incremental; a restauração só repõe os que faltam, e anexos enviados depois do backup ficam em disco sem registro no banco (órfãos, sem limpeza).
   - Com a licença vencida o Admin também não faz backup nem restaura (só instala a licença), pela leitura estrita do INS-02. Confirmar.

@@ -109,10 +109,38 @@ begin
   Result := (N >= 1) and (N <= 65535);
 end;
 
+function IsEmptyDir(Dir: String): Boolean;
+var FindRec: TFindRec;
+begin
+  Result := True;
+  if FindFirst(AddBackslash(Dir) + '*', FindRec) then
+  try
+    repeat
+      if (FindRec.Name <> '.') and (FindRec.Name <> '..') then
+      begin
+        Result := False;
+        Exit;
+      end;
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if CurPageID = PortsPage.ID then
+  if CurPageID = DataDirPage.ID then
+  begin
+    // A pasta de dados recebe banco, anexos e backups: não pode ser uma pasta já em uso.
+    if DirExists(DataDirPage.Values[0]) and not IsEmptyDir(DataDirPage.Values[0]) then
+    begin
+      MsgBox('A pasta de dados precisa estar vazia ou ainda não existir. Escolha, por exemplo, ' +
+        AddBackslash(DataDirPage.Values[0]) + 'Sprezza.', mbError, MB_OK);
+      Result := False;
+    end;
+  end
+  else if CurPageID = PortsPage.ID then
   begin
     if not IsPort(PortsPage.Values[0]) or not IsPort(PortsPage.Values[1]) or (PortsPage.Values[0] = PortsPage.Values[1]) then
     begin

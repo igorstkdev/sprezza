@@ -132,8 +132,8 @@ if ($Update) {
     throw
   }
   if (-not $NoServices) {
-    $winsw = Write-ApiServiceXml
-    Invoke-Native $winsw @('refresh')
+    # O WinSW 2 lê o XML a cada início do serviço: basta regravar e iniciar.
+    Write-ApiServiceXml | Out-Null
     Start-Service -Name $ApiServiceName
   }
   Write-Step 'Atualização concluída'
