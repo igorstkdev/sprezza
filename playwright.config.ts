@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { API_PORT, APP_URL, WEB_PORT } from "./e2e/env";
+import { API_PORT, APP_URL, OWNER_URL, WEB_PORT } from "./e2e/env";
 
 // Rode com `pnpm test:e2e` (prepara o banco sprezza_e2e antes). Docker Desktop aberto.
 // Usa o Microsoft Edge já instalado no Windows: nenhum navegador é baixado.
@@ -33,6 +33,12 @@ export default defineConfig({
         API_PORT: String(API_PORT),
         COOKIE_SECURE: "false",
         ACCESS_LOG_PATH: "logs/e2e-access.log",
+        // Fatia 12: backup com o pg_dump 16 (mesma versão do Postgres do docker compose).
+        DATABASE_OWNER_URL: OWNER_URL,
+        BACKUP_DIR: "test-files/e2e-backups",
+        SPREZZA_SETTINGS: "test-files/e2e-backups/sprezza.config.json",
+        PG_BIN_DIR: process.env.PG_BIN_DIR ?? "A:/Ferramentas/sprezza-installer-deps/pg16/pgsql/bin",
+        AUTO_BACKUP: "false",
       },
     },
     {

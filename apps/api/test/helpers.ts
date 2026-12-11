@@ -6,6 +6,7 @@ import { inject, afterAll } from "vitest";
 import type { GlobalRole } from "@sprezza/shared";
 import { buildApp } from "../src/app.js";
 import { createOrg, createUser, type CreatedUser } from "../src/db/seed.js";
+import { installDevLicense } from "../src/db/dev-license.js";
 
 export const PASSWORD = "senha-de-teste-123";
 
@@ -25,6 +26,8 @@ export async function setupSuite() {
   async function newOrg(roles: GlobalRole[] = ["admin", "pmo", "manager", "contributor", "viewer"]) {
     const tag = randomUUID().slice(0, 8);
     const orgId = await createOrg(owner, `Org ${tag}`);
+    // Fatia 12: sem licença a org fica somente leitura (INS-02).
+    await installDevLicense(owner, orgId, `Org ${tag}`);
     const users: Record<string, CreatedUser> = {};
     const list: CreatedUser[] = [];
     for (const [i, role] of roles.entries()) {

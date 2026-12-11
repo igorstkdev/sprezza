@@ -6,6 +6,7 @@ import { useSession } from "../lib/session";
 import { Button } from "../components/Button";
 import { TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
+import { RESTORED_FLAG } from "../lib/license";
 import { t } from "../i18n/pt-BR";
 
 export function LoginPage() {
@@ -13,6 +14,15 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<RuleErrorBody | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restored] = useState(() => {
+    try {
+      const v = sessionStorage.getItem(RESTORED_FLAG) === "1";
+      sessionStorage.removeItem(RESTORED_FLAG);
+      return v;
+    } catch {
+      return false;
+    }
+  });
   const { refresh } = useSession();
   const navigate = useNavigate();
 
@@ -42,6 +52,11 @@ export function LoginPage() {
           <h1 className="m-0 text-card-title">{t.login.title}</h1>
           <TextField label={t.login.username} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
           <TextField label={t.login.password} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          {restored && (
+            <p role="status" className="m-0 text-good font-medium" data-testid="restored-notice">
+              {t.login.restored}
+            </p>
+          )}
           {error && <BlockedPanel error={error} />}
           <Button variant="primary" type="submit" disabled={busy}>
             {busy ? t.login.submitting : t.login.submit}

@@ -2,6 +2,7 @@
 import pg from "pg";
 import { runMigrations } from "../apps/api/src/db/migrate.js";
 import { createOrg, createPerson, createProject, createTask, createUser } from "../apps/api/src/db/seed.js";
+import { installDevLicense } from "../apps/api/src/db/dev-license.js";
 import {
   APP_URL,
   COLAB_NAME,
@@ -26,6 +27,7 @@ await runMigrations(OWNER_URL, APP_URL);
 
 const pool = new pg.Pool({ connectionString: OWNER_URL });
 const org = await createOrg(pool, "Organização E2E");
+await installDevLicense(pool, org, "Organização E2E");
 const mk = (username: string, name: string, role: "admin" | "contributor", password: string, mustChangePassword = false) =>
   createUser(pool, org, { username, name, email: `${username}@exemplo.test`, password, role, mustChangePassword });
 await mk(USERS.admin, "Ana Admin E2E", "admin", PASSWORD);

@@ -15,7 +15,9 @@
     "db:up": "docker compose up -d db",
     "db:migrate": "pnpm --filter @sprezza/api db:migrate",
     "db:generate": "pnpm --filter @sprezza/api db:generate",
-    "db:seed": "pnpm --filter @sprezza/api db:seed"
+    "db:seed": "pnpm --filter @sprezza/api db:seed",
+    "build": "pnpm --filter @sprezza/web build && pnpm --filter @sprezza/api build",
+    "build:installer": "powershell -NoProfile -ExecutionPolicy Bypass -File installer/build.ps1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

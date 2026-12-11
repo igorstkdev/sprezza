@@ -1,6 +1,8 @@
 // Cliente da API. Toda recusa chega como { code, message, missing } (RuleErrorBody).
 import type { RuleErrorBody } from "@sprezza/shared";
 
+export const MAINTENANCE_EVENT = "sprezza:maintenance";
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -26,6 +28,9 @@ export async function api<T>(method: string, url: string, body?: unknown): Promi
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 503 && (data as { code?: string }).code === "INS-05" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(MAINTENANCE_EVENT));
+    }
     const b = data as Partial<RuleErrorBody>;
     throw new ApiError(res.status, {
       code: b.code ?? "VALIDATION",

@@ -9,6 +9,8 @@ export const authRoutes =
   ({ db, cookieSecure, accessLog }: AppDeps): FastifyPluginAsync =>
   async (app) => {
     const pending = { config: { allowPendingPassword: true } };
+    // INS-02: sair e trocar a senha continuam sem licença válida.
+    const pendingExempt = { config: { allowPendingPassword: true, licenseExempt: true } };
 
     app.post("/auth/login", { config: { public: true } }, async (req, reply) => {
       const input = loginSchema.parse(req.body);
@@ -44,7 +46,7 @@ export const authRoutes =
       }
     });
 
-    app.post("/auth/logout", pending, async (req, reply) => {
+    app.post("/auth/logout", pendingExempt, async (req, reply) => {
       const auth = authOf(req);
       await logout(db, auth);
       accessLog.info({ event: "logout", userId: auth.userId, ip: req.ip });
@@ -58,7 +60,7 @@ export const authRoutes =
       return { user: await me(db, auth), capabilities };
     });
 
-    app.post("/auth/change-password", pending, async (req, reply) => {
+    app.post("/auth/change-password", pendingExempt, async (req, reply) => {
       const input = changePasswordSchema.parse(req.body);
       const auth = authOf(req);
       await changePassword(db, auth, input, {

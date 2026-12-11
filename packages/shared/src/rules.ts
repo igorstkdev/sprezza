@@ -92,6 +92,13 @@ export const RULES = {
   "OPS-05": "Cartão convertido em projeto fica somente leitura e sai das métricas",
   "OPS-06": "Quadro Operacional fica fora dos indicadores de projeto",
   "OPS-07": "Quadro só é visto e alterado conforme o papel no quadro",
+  // Fatia 12: instalação e operação (§11.2). Família nova aprovada pelo Igor (10/12/2026).
+  "INS-01": "Usuários ativos não passam do limite da licença: criar ou reativar usuário acima dele é recusado",
+  "INS-02": "Sem licença válida (ausente ou vencida), o sistema fica somente leitura",
+  "INS-03": "Licença só é aceita com assinatura válida do fornecedor e para a própria organização",
+  "INS-04": "Só o Administrador gerencia licença, backup e restauração",
+  "INS-05": "Restauração e atualização fazem backup antes; backup de versão mais nova é recusado",
+  "INS-06": "Backup automático diário com retenção configurável, mantendo sempre o mais recente",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

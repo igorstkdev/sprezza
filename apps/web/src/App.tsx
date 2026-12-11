@@ -23,6 +23,9 @@ import { NotificationPrefsPage } from "./pages/NotificationPrefsPage";
 import { SmtpPage } from "./pages/SmtpPage";
 import { OpsBoardsPage } from "./pages/OpsBoardsPage";
 import { OpsBoardPage } from "./pages/OpsBoardPage";
+import { LicensePage } from "./pages/LicensePage";
+import { BackupsPage } from "./pages/BackupsPage";
+import { MaintenanceNotice } from "./components/MaintenanceNotice";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
@@ -36,6 +39,7 @@ export function App() {
 
   return (
     <BrowserRouter>
+      <MaintenanceNotice />
       <Routes>
         {!session ? (
           <>
@@ -65,6 +69,8 @@ export function App() {
             <Route path="notificacoes" element={<NotificationsPage />} />
             <Route path="notificacoes/preferencias" element={<NotificationPrefsPage />} />
             {can("manageSmtp") && <Route path="email" element={<SmtpPage />} />}
+            {can("manageLicense") && <Route path="licenca" element={<LicensePage />} />}
+            {can("manageBackup") && <Route path="backups" element={<BackupsPage />} />}
             {can("managePolicy") && <Route path="politica" element={<PolicyPage />} />}
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

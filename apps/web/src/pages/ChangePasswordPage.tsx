@@ -6,6 +6,7 @@ import { useSession } from "../lib/session";
 import { Button } from "../components/Button";
 import { TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
+import { LicenseBanner } from "../components/LicenseBanner";
 import { t } from "../i18n/pt-BR";
 
 export function ChangePasswordPage() {
@@ -31,7 +32,10 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <div className="min-h-full grid place-items-center px-6 py-12">
+    <div className="min-h-full flex flex-col items-center justify-center gap-4 px-6 py-12">
+      <div className="w-full max-w-[420px]">
+        <LicenseBanner />
+      </div>
       <form onSubmit={submit} noValidate className="w-full max-w-[420px] bg-surface border border-border rounded-lg p-8 flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-subtitle">{t.changePassword.title}</h1>

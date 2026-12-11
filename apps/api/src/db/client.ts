@@ -8,6 +8,9 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 export function createDb(url: string): { pool: pg.Pool; db: Db } {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
+  // Conexão ociosa derrubada pelo banco (restauração de backup, INS-05, ou
+  // reinício do PostgreSQL): o pool descarta e abre outra; sem isto o processo cai.
+  pool.on("error", () => undefined);
   return { pool, db: drizzle(pool, { schema }) };
 }
 

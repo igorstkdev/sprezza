@@ -225,6 +225,20 @@
       "when": 1796944684308,
       "tag": "0031_fatia11_card_column",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796951658142,
+      "tag": "0032_licenca",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796951659953,
+      "tag": "0033_fatia12_rls",
+      "breakpoints": true
     }
   ]
 }

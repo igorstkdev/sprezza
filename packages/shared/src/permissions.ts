@@ -6,6 +6,8 @@ import type { GlobalRole } from "./enums.js";
 export const CAPABILITIES = {
   manageUsers: ["admin"],
   manageLicense: ["admin"],
+  /** Fatia 12 (INS-04): backup e restauração da instalação, só o Administrador. */
+  manageBackup: ["admin"],
   managePolicy: ["pmo"],
   manageRateCards: ["pmo"],
   correctRecord: ["pmo"],

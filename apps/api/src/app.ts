@@ -1,7 +1,9 @@
+import path from "node:path";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
 import { ZodError } from "zod";
 import { sql } from "drizzle-orm";
 import { createDb, withTx, type Db } from "./db/client.js";
@@ -35,6 +37,10 @@ import { processAutomationEvents } from "./services/automation-service.js";
 import { evaluateApprovals } from "./services/approval-signals.js";
 import { scheduleMailQueue } from "./services/mail-service.js";
 import { orgToday } from "./services/simple-rules-service.js";
+import { assertWritable, checkAllLicenses, configureLicenseKeys } from "./services/license-service.js";
+import { serverLicenseKeys } from "./lib/license-keys.js";
+import { adminRoutes } from "./routes/admin.js";
+import { BackupService, scheduleBackups, type BackupConfig } from "./services/backup-service.js";
 import { automationRoutes, notificationRoutes, smtpRoutes } from "./routes/notifications.js";
 
 declare module "fastify" {
@@ -46,6 +52,8 @@ declare module "fastify" {
     public?: boolean;
     /** Rota acessível com senha provisória ainda não trocada. */
     allowPendingPassword?: boolean;
+    /** INS-02: escrita permitida mesmo sem licença válida (sair, trocar senha, instalar licença). */
+    licenseExempt?: boolean;
   }
 }
 
@@ -60,6 +68,16 @@ export interface AppOptions {
   dailySweep?: boolean;
   /** Pasta dos anexos (documentos, FER-05). Padrão: data/files. */
   filesDir?: string;
+  /** Chaves públicas que conferem a licença (INS-03). Padrão: as do servidor. */
+  licensePublicKeys?: string[];
+  /** Backup da instalação (§11.2); sem ele, as rotas de backup respondem 503. */
+  backup?: BackupConfig;
+  /** Liga o backup automático diário (INS-06). */
+  autoBackup?: boolean;
+  /** Pasta do web compilado: a API serve a interface na mesma porta. */
+  webDist?: string;
+  /** HTTPS com o certificado gerado na instalação (§11.3). */
+  https?: { pfx: Buffer; passphrase: string };
 }
 
 export interface AppDeps {
@@ -67,6 +85,7 @@ export interface AppDeps {
   cookieSecure: boolean;
   accessLog: AccessLog;
   files: FileStore;
+  backup: BackupService;
 }
 
 /** Usuário autenticado da requisição (as rotas privadas já passaram pelo hook). */
@@ -89,7 +108,11 @@ function projectIdOf(req: FastifyRequest): string | null {
 
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Sem proxy reverso na instalação local: o IP vem da conexão, não de X-Forwarded-For.
-  const app = Fastify({ logger: opts.logger ?? true, trustProxy: false });
+  // §11.3: HTTPS direto com o certificado da instalação, sem proxy reverso.
+  const app = (opts.https
+    ? Fastify({ logger: opts.logger ?? true, trustProxy: false, https: opts.https })
+    : Fastify({ logger: opts.logger ?? true, trustProxy: false })) as unknown as FastifyInstance;
+  configureLicenseKeys(opts.licensePublicKeys ?? serverLicenseKeys());
   const { pool, db } = createDb(opts.databaseUrl);
   app.addHook("onClose", async () => {
     await pool.end();
@@ -107,8 +130,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.decorateRequest("auth", null);
 
+  const backup = new BackupService(opts.backup ?? null);
+  // INS-05: durante a restauração o servidor não atende (o banco está sendo trocado).
+  app.addHook("onRequest", async (req, reply) => {
+    if (backup.maintenance && req.url !== "/api/health") {
+      return reply.status(503).send({
+        code: "INS-05",
+        message: "O Sprezza está restaurando um backup. Tente de novo em alguns minutos.",
+        missing: ["Fim da restauração"],
+      });
+    }
+  });
+
   // Sessão → usuário → organização; bloqueia tudo que não for público.
   app.addHook("preHandler", async (req) => {
+    // Arquivos da interface (instalação): públicos; os dados ficam todos em /api.
+    if (opts.webDist && !req.url.startsWith("/api/")) return;
     const config = req.routeOptions.config;
     const token = req.cookies[SESSION_COOKIE];
     req.auth = token ? await resolveSession(db, token, req.ip) : null;
@@ -116,6 +153,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!req.auth) throw new RuleError(401, "AUTH", "Faça login para continuar.", ["Sessão ativa"]);
     if (req.auth.mustChangePassword && !config.allowPendingPassword) {
       throw new RuleError(403, "AUTH", "Troque a senha provisória para continuar.", ["Trocar a senha provisória"]);
+    }
+    // INS-02: sem licença válida, nenhuma escrita (o sistema fica somente leitura).
+    if (req.method !== "GET" && req.method !== "HEAD" && !config.licenseExempt) {
+      const auth = req.auth;
+      await withTx(db, dbCtx(auth), assertWritable);
     }
   });
 
@@ -203,6 +245,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   const deps: AppDeps = { db, cookieSecure: opts.cookieSecure, accessLog: createAccessLog(opts.accessLogPath),
     files: new FileStore(opts.filesDir ?? "data/files"),
+    backup,
   };
   app.get("/api/health", { config: { public: true } }, async () => ({ ok: true }));
   await app.register(authRoutes(deps), { prefix: "/api" });
@@ -234,7 +277,23 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(automationRoutes(deps), { prefix: "/api/projects" });
   await app.register(smtpRoutes(deps), { prefix: "/api/admin/smtp" });
   await app.register(opsRoutes(deps), { prefix: "/api" });
+  await app.register(adminRoutes(deps), { prefix: "/api" });
+  if (opts.webDist) {
+    // Instalação: a interface compilada sai da mesma porta; rota desconhecida
+    // fora de /api devolve o index.html (o roteamento é do navegador).
+    await app.register(fastifyStatic, { root: path.resolve(opts.webDist), wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === "GET" && !req.url.startsWith("/api/")) return reply.sendFile("index.html");
+      return reply.status(404).send({ code: "NOT_FOUND", message: "Rota não encontrada.", missing: [] });
+    });
+  }
+  if (opts.autoBackup && opts.backup) {
+    const stopBackups = scheduleBackups(backup, app.log);
+    app.addHook("onClose", async () => stopBackups());
+  }
   if (opts.dailySweep) {
+    // §13: a licença é validada na inicialização (e a cada escrita, INS-02).
+    await checkAllLicenses(db, app.log).catch((e: unknown) => app.log.warn({ err: e }, "Não foi possível conferir as licenças"));
     const stop = scheduleDailySweep(db, app.log);
     const stopMail = scheduleMailQueue(db, app.log);
     app.addHook("onClose", async () => {

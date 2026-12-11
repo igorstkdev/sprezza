@@ -3,6 +3,7 @@
 import type pg from "pg";
 import type { GlobalRole, ProjectRole, ProjectType } from "@sprezza/shared";
 import { hashPassword } from "../lib/password.js";
+import type { SignedLicense } from "../lib/license.js";
 
 type Q = Pick<pg.PoolClient, "query">;
 
@@ -22,13 +23,14 @@ async function inOrg<T>(pool: pg.Pool, orgId: string, fn: (c: pg.PoolClient) => 
   }
 }
 
-export async function createOrg(pool: pg.Pool, name: string): Promise<string> {
+export async function createOrg(pool: pg.Pool, name: string, opts: { id?: string } = {}): Promise<string> {
   const c = await pool.connect();
   try {
     await c.query("BEGIN");
+    // Fatia 12: na instalação a org nasce com o id da licença (o fornecedor já assinou).
     const { rows } = await c.query<{ id: string }>(
-      "insert into organization (name) values ($1) returning id",
-      [name],
+      "insert into organization (id, name) values (coalesce($2::uuid, uuid_generate_v7()), $1) returning id",
+      [name, opts.id ?? null],
     );
     const id = rows[0]!.id;
     await c.query("select set_config('app.org_id', $1, true)", [id]);
@@ -220,5 +222,19 @@ export function createTask(
       [t.projectId, t.code ?? null, t.name, t.plannedStart ?? null, t.plannedFinish ?? null, t.responsiblePersonId ?? null, wbs, type],
     );
     return r.rows[0]!.id;
+  });
+}
+
+/** Grava a licença já conferida da org (instalação, seed e testes; INS-03 confere antes). */
+export function saveLicense(pool: pg.Pool, orgId: string, signed: SignedLicense): Promise<void> {
+  return inOrg(pool, orgId, async (c) => {
+    const d = signed.data;
+    await c.query(
+      `insert into license (org_name, max_active_users, valid_until, issued_at, payload, signature)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (org_id) do update set org_name = excluded.org_name, max_active_users = excluded.max_active_users,
+         valid_until = excluded.valid_until, issued_at = excluded.issued_at, payload = excluded.payload, signature = excluded.signature`,
+      [d.orgName, d.maxActiveUsers, d.validUntil, d.issuedAt, signed.payload, signed.signature],
+    );
   });
 }

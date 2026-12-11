@@ -8,6 +8,7 @@ import { RuleError, notFound } from "../lib/errors.js";
 import { hashPassword } from "../lib/password.js";
 import { assertPasswordPolicy } from "./auth-service.js";
 import { listAudit, type AuditEntry } from "./audit-service.js";
+import { assertSeatAvailable } from "./license-service.js";
 
 // Projeção pública: nunca inclui password_hash (NUC-02).
 const publicColumns = {
@@ -83,6 +84,8 @@ export async function createUser(
     if (existing) {
       throw new RuleError(409, "VALIDATION", "Esta pessoa já tem usuário.", ["Pessoa sem usuário"]);
     }
+    // INS-01: o usuário nasce ativo e ocupa uma vaga da licença.
+    await assertSeatAvailable(tx);
     const [u] = await tx
       .insert(appUser)
       .values({
@@ -211,7 +214,8 @@ export async function deactivate(db: Db, auth: AuthCtx, id: string): Promise<Pub
 export async function reactivate(db: Db, auth: AuthCtx, id: string): Promise<PublicUser> {
   assertCan(auth, "manageUsers");
   return withTx(db, dbCtx(auth), async (tx) => {
-    await lockTarget(tx, id);
+    const t = await lockTarget(tx, id);
+    if (!t.active) await assertSeatAvailable(tx); // INS-01
     await tx.update(appUser).set({ active: true }).where(eq(appUser.id, id));
     return getUser(tx, id);
   });

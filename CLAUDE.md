@@ -19,7 +19,7 @@ Software de gestão de projetos para PMOs de médias empresas, com foco em **gov
 3. **Correção de registro** (só PMO) altera dados, nunca estado. Motivo obrigatório ≥ 15 caracteres. Auditada.
 4. **Indicador nunca é digitado.** Avanço, custo, CPM, EVM e saúde são calculados no servidor.
 5. **Toda regra mora no servidor.** O front-end só exibe e coleta. Permissão checada em toda escrita.
-6. **Toda regra tem código e teste.** Códigos: `NUC`, `COR`, `USR`, `SCR`, `TRD`, `HIB`, `SIM`, `FER`, `AUT`. O nome do teste começa pelo código: `test("SCR-12 Retro não abre sem Review", ...)`.
+6. **Toda regra tem código e teste.** Códigos: `NUC`, `COR`, `USR`, `SCR`, `TRD`, `HIB`, `SIM`, `FER`, `AUT`, `OPS`, `INS`. O nome do teste começa pelo código: `test("SCR-12 Retro não abre sem Review", ...)`.
 7. **Recusa explica o que falta.** Erro de regra retorna `{ code: "SCR-12", message, missing: string[] }` e a UI mostra o `BlockedPanel`.
 
 ## Stack
@@ -42,6 +42,8 @@ Rodar no PowerShell (no Git Bash o `pnpm.cmd` não é encontrado). Docker Deskto
 - `pnpm lint` · `pnpm typecheck`
 - `pnpm db:generate` — nova migração Drizzle a partir de `apps/api/src/db/schema.ts`; RLS, triggers e grants vão em migração `--custom`
 - `pnpm --filter @sprezza/web tokens` — regenera os CSS de tokens a partir de `docs/design/tokens.json`
+- `pnpm build` — web (vite) e API (esbuild, `apps/api/dist`) · `pnpm build:installer` — `installer/out/Sprezza-Setup-<versão>.exe` (Inno Setup 7 e dependências em `A:\Ferramentas`; ver `installer/build.ps1`)
+- Licença: `pnpm exec tsx scripts/license/sign.ts --key <privada.pem> --org-name ... --max-users N --valid-until AAAA-MM-DD`. Dev e testes usam a chave de `apps/api/dev-license/` (o pacote de produção não aceita). Testes de backup usam o PostgreSQL 16 em `PG_BIN_DIR` (padrão `A:\Ferramentas\sprezza-installer-deps\pg16\pgsql\bin`)
 
 ## Convenções de código
 

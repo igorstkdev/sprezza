@@ -1594,3 +1594,22 @@ export const opsCardMove = pgTable(
   },
   (t) => [index("ops_card_move_card_idx").on(t.cardId, t.movedAt)],
 );
+
+/**
+ * Fatia 12: licença da organização (§11.2, INS-01 a 03). Uma por org; instalar
+ * licença nova substitui a anterior (UPDATE, auditado). `payload` é o texto
+ * assinado (Ed25519) e `signature` a assinatura em base64.
+ */
+export const license = pgTable("license", {
+  orgId: uuid("org_id")
+    .primaryKey()
+    .default(sql`app_org_id()`)
+    .references(() => organization.id),
+  orgName: text("org_name").notNull(),
+  maxActiveUsers: integer("max_active_users").notNull(),
+  validUntil: date("valid_until").notNull(),
+  issuedAt: date("issued_at").notNull(),
+  payload: text("payload").notNull(),
+  signature: text("signature").notNull(),
+  ...audited(),
+});

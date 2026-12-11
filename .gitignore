@@ -12,3 +12,8 @@ test-results/
 logs/
 data/
 test-files/
+*.key
+sprezza-license-private.pem
+!apps/api/dev-license/sprezza-license-private.pem
+installer/staging/
+installer/out/

@@ -3,6 +3,7 @@
 import pg from "pg";
 import { requireEnv } from "../lib/env.js";
 import { createAlert, createOrg, createProject, createRateCard, createUser } from "./seed.js";
+import { installDevLicense } from "./dev-license.js";
 
 export const DEV_PASSWORD = "sprezza-dev-2026";
 
@@ -10,10 +11,17 @@ const pool = new pg.Pool({ connectionString: requireEnv("DATABASE_OWNER_URL") })
 try {
   const existing = await pool.query("select 1 from organization limit 1");
   if (existing.rowCount) {
-    console.log("Banco já tem dados; seed ignorado.");
+    // Fatia 12: banco de antes da licença (INS-02) ficaria somente leitura.
+    const orgs = await pool.query<{ id: string; name: string }>(
+      "select o.id, o.name from organization o where not exists (select 1 from license l where l.org_id = o.id)",
+    );
+    for (const o of orgs.rows) await installDevLicense(pool, o.id, o.name);
+    console.log(`Banco já tem dados; seed ignorado.${orgs.rowCount ? ` Licença de desenvolvimento instalada em ${orgs.rowCount} org(s).` : ""}`);
   } else {
     const alfa = await createOrg(pool, "Organização Alfa");
     const beta = await createOrg(pool, "Organização Beta");
+    await installDevLicense(pool, alfa, "Organização Alfa");
+    await installDevLicense(pool, beta, "Organização Beta");
     const mk = (
       org: string,
       username: string,

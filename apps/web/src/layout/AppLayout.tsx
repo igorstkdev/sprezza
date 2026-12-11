@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Bell, Clock, Kanban, Mail, Layers, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
+import { Bell, Clock, Kanban, Mail, Layers, KeyRound, DatabaseBackup, LayoutDashboard, Scale, FolderKanban, House, ListChecks, Wallet, LogOut, UserCog, Users } from "lucide-react";
 import type { Theme } from "@sprezza/shared";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { applyTheme } from "../lib/theme";
 import { ThemeSwitch } from "../components/ThemeSwitch";
+import { LicenseBanner } from "../components/LicenseBanner";
 import { NotificationBell } from "../components/NotificationBell";
 import { t } from "../i18n/pt-BR";
 
@@ -80,6 +81,16 @@ export function AppLayout() {
               <Mail {...icon} /> {t.nav.smtp}
             </NavLink>
           )}
+          {can("manageLicense") && (
+            <NavLink to="/licenca" className={item}>
+              <KeyRound {...icon} /> {t.nav.license}
+            </NavLink>
+          )}
+          {can("manageBackup") && (
+            <NavLink to="/backups" className={item}>
+              <DatabaseBackup {...icon} /> {t.nav.backups}
+            </NavLink>
+          )}
           {can("managePolicy") && (
             <NavLink to="/politica" className={item}>
               <Scale {...icon} /> {t.nav.policy}
@@ -109,6 +120,7 @@ export function AppLayout() {
           </div>
         </header>
         <main className="px-12 py-8 flex flex-col gap-6 min-w-0">
+          <LicenseBanner />
           <Outlet />
         </main>
       </div>

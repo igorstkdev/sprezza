@@ -4,8 +4,8 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 
 ## Estado atual
 
-- Próxima fatia: **12 — Instalador, backup, licença** (§11.2), ainda não iniciada
-- Última sessão: 10/12/2026 — fatia 11 (Quadro Operacional) concluída, revisada pelo spec-reviewer e com os achados corrigidos ou anotados
+- Próxima fatia: nenhuma no roteiro (§12.1). Falta o teste de instalação limpa numa máquina Windows nova (roteiro em `installer/TESTE-INSTALACAO.md`), que fica com o Igor
+- Última sessão: 10/12/2026 — fatia 12 (instalador, backup, atualização, licença) concluída, revisada pelo spec-reviewer e com os achados corrigidos ou anotados
 
 ## Fatias
 
@@ -25,7 +25,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 9b | Painel do PMO, capacidade, previsão Scrum, encerrar Scrum | Concluída | §8.3, §8.4 (painel e ranking), §8.5 · §2.6 (ver portfólio) | 343 testes (20 em `PMO.rules`, 9 em `PMO.lib`) + e2e `slice9b.spec.ts` (39 fluxos no total). Ver pendências da fatia 9b |
 | 10 | Notificações e automações | Concluída | AUT-01 a 05 · §9.2 | 377 testes (24 em `AUT.rules`, 10 em `AUT.lib`) + e2e `slice10.spec.ts` (42 fluxos no total). Ver pendências da fatia 10 |
 | 11 | Quadro Operacional | Concluída | OPS-01 a 07 (família nova) · §6.2 | 415 testes (11 em `OPS.lib`, 27 em `OPS.rules`) + e2e `slice11.spec.ts` (45 fluxos no total). Ver pendências da fatia 11 |
-| 12 | Instalador, backup, licença | Não iniciada | — | |
+| 12 | Instalador, backup, atualização, licença | Concluída (falta a instalação limpa em máquina nova) | INS-01 a 06 (família nova) · §11.2 · §11.3 (HTTPS) | 440 testes (10 em `INS.lib`, 15 em `INS.rules`) + e2e `slice12.spec.ts` (48 fluxos no total) + ensaio de instalação, restauração e atualização nesta máquina. Ver pendências da fatia 12 |
 
 ## Fatia 1 — o que foi feito
 
@@ -345,6 +345,19 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 - **Testes:** `OPS.lib.test.ts` (lead, cycle, idade, reabertura, volta à primeira coluna, fuso e semana, vazão com semana vazia, janela, convertido fora) e `OPS.rules.test.ts` (OPS-01 a 07, Admin com papel, cartão em coluna de outro quadro, NUC-03, NUC-04, NUC-08, conversão atômica e só leitura) + e2e `slice11.spec.ts` (criar quadro e levar cartão até Concluído com métricas; WIP recusa com o painel; converter em Simples).
 - **Revisão do spec-reviewer (10/12/2026):** corrigido: coluna com cartão convertido não é arquivada (o vínculo sumia do quadro); integridade cartão↔coluna↔quadro também no banco (`0031`); conversão concorrente espera a primeira (`for update`) e recusa com OPS-05; reenviar `wipEnforced: false` num quadro já desligado é aceito com a política ligada. Mantido de propósito: Admin que recebe papel no quadro atua conforme o papel (como em projeto, §2.6); o PMO converte cartão sem ser membro (ele vê e configura todos os quadros).
 
+## Fatia 12 — o que foi feito
+
+- **Regras:** família nova `INS` (aprovada pelo Igor): INS-01 limite de usuários ativos, INS-02 somente leitura sem licença válida, INS-03 assinatura e org, INS-04 só o Admin, INS-05 backup antes de restaurar/atualizar e recusa de backup mais novo, INS-06 automático diário e retenção. Capacidade nova `manageBackup` (Admin).
+- **Banco:** `0032` cria `license` (org_id PK, org_name, max_active_users, valid_until, issued_at, payload, signature + colunas de auditoria); `0033` aplica RLS, auditoria e sem DELETE.
+- **Licença:** `lib/license.ts` (Ed25519 do Node, sem dependência nova; arquivo `.lic` = JSON com payload em base64 e assinatura), `lib/license-keys.ts` (chave pública de produção; a de desenvolvimento em `apps/api/dev-license/` só vale fora de produção, e o bundle compila `production = true`), `services/license-service.ts` (estado numa consulta só, assinatura reconferida a cada uso com cache, `assertWritable` no hook do `app.ts`, `assertSeatAvailable` com lock por org em `createUser`/`reactivate`, conferência na inicialização com log). Rotas `GET|POST /api/license`, `GET /api/license/banner`. Ferramentas do fornecedor `scripts/license/keygen.ts` e `sign.ts`; **chave privada de produção em `A:\Ferramentas\sprezza-license\` (fora do git; guardar cópia de segurança)**.
+- **Backup:** `lib/backup.ts` (nome do arquivo, retenção, hora do automático) e `services/backup-service.ts` (`pg_dump -Fc` com a conexão de dono e senha por variável de ambiente, `.json` ao lado com versão/migração/autor, retenção no arquivo de configuração da instalação com gravação atômica, automático a cada 15 min depois das 02:00 locais). **Restauração** em banco temporário e troca por nome (o `pg_restore --clean` não derruba a `audit_log` particionada): em falha o banco em uso fica intacto; antes, backup `pre-restore`; durante, 503 de manutenção; depois, migrações, todas as sessões revogadas e auditoria `installation` em cada org. `updateInstallation`: backup `pre-update` e só então migrações. Rotas `GET|POST /api/backups`, `PATCH /api/backups/settings`, `POST /api/backups/:name/restore` (confirmação com o nome do arquivo).
+- **Operação e build:** `ops-cli` (`init`, `backup`, `update`, `check`), `lib/install-config.ts` (configuração da instalação em `SPREZZA_CONFIG`), `server.ts` com HTTPS (PFX) e cookie `Secure`; a API serve o web compilado (`@fastify/static`, fallback do SPA). `apps/api/build.mjs` (esbuild; `argon2` e `pg` fora do bundle). `pnpm build` e `pnpm build:installer`.
+- **Instalador (`installer/`):** Inno Setup 7 em pt-BR (`sprezza.iss`): pasta de dados, portas HTTPS (8443) e PostgreSQL (5442, só localhost), arquivo de licença e Admin inicial (senha provisória ≥ 10, troca obrigatória). `scripts/install.ps1`: initdb (scram, ICU pt-BR), serviço `SprezzaPostgreSQL` (`pg_ctl register`, NetworkService), senhas aleatórias, certificado autoassinado (PFX + `.cer` para confiar), `ops-cli init` (org com o id e o nome da licença), serviço `SprezzaAPI` (WinSW), firewall, ACL de `config`, `backups` e `files` só para SYSTEM e Administradores. Atualização pela mesma `.exe` (para os serviços, backup `pre-update`, migrações). Desinstalar remove serviços e firewall e mantém os dados. Dependências oficiais em `A:\Ferramentas\sprezza-installer-deps` (Node 22.24, PostgreSQL 16.16, WinSW 2.12) e Inno Setup 7.1.1 em `A:\Ferramentas\InnoSetup7`. Saída: `installer/out/Sprezza-Setup-0.1.0.exe`.
+- **Web (ui-builder):** páginas **Licença** (`/licenca`) e **Backups** (`/backups`), faixa global da licença (somente leitura para todos; vencimento para Admin e PMO), aviso de manutenção no 503 INS-05, aviso "Backup restaurado" no login. Capturas em `docs/design/capturas-fatia12/`.
+- **Testes:** `INS.lib.test.ts` e `INS.rules.test.ts` (incluindo backup → restauração real num banco próprio do container, com o `pg_dump` 16 em `PG_BIN_DIR`); seed, helpers e e2e instalam licença de desenvolvimento. e2e `slice12.spec.ts`.
+- **Ensaio nesta máquina (sem serviços, sem elevação):** `install.ps1 -NoServices` com o pacote montado: banco, org da licença e Admin criados; API em produção com HTTPS respondeu, cookie `Secure`, troca de senha obrigatória, backup automático e manual, restauração real (dado posterior some, sessões caem) e `-Update` com backup `pre-update`; `ops-cli check` ok. A pasta `A:\SprezzaEnsaio` ficou (a remoção foi bloqueada pelo ambiente): pode ser apagada.
+- **Revisão do spec-reviewer (10/12/2026):** sem regra faltando. Corrigido: gravação atômica do arquivo de configuração; backup sem versão tem mensagem própria; ACL também em `backups` e `files`; função SQL não usada removida; conferido no bundle que a chave de desenvolvimento não vale.
+
 ## Decisões tomadas durante a construção
 
 | Data | Decisão (Igor) |
@@ -476,6 +489,8 @@ Escolhas de implementação da fatia 7 (sem regra nova, para revisão):
 | 10/12/2026 | Status report semanal: segunda-feira a partir das 8h no fuso da organização, projetos ativos com Patrocinador, no sistema e por e-mail, só com indicadores |
 | 10/12/2026 | Fatia 11 (Quadro Operacional): permissão por membros do quadro (tabela nova `ops_board_member`; PMO e Gestor criam; quem cria vira Responsável, o PMO indica; Responsável e PMO configuram; Membros trabalham nos cartões; PMO vê todos; Leitor membro só consulta); família de códigos nova `OPS`; política com `wip_enforced` liga o WIP de todos os quadros e o quadro não desliga; lead = criação → conclusão, cycle = primeira saída da primeira coluna → conclusão, idade = hoje − início do cycle, vazão por semana seg–dom no fuso da org, reaberto conta pela última conclusão; sem horas no cartão na v1; conversão em Simples ou Tradicional deixa o cartão somente leitura e fora das métricas |
 | 10/12/2026 | Aprovadas as escolhas do plano da fatia 11: prioridade Baixa/Média/Alta/Crítica + GUT opcional (ordem: GUT, prioridade, prazo, criação; sem ordem manual); GUT do cartão em `gut_score` com `ops_board_id`; quadro novo com A fazer, Em andamento, Concluído; baixar o WIP abaixo da contagem é aceito; conversão com o formulário preenchido a partir do cartão; solicitante em texto livre; responsável do cartão é membro ativo do quadro |
+| 10/12/2026 | Fatia 12 (§11.2), recomendações aprovadas: licença acima do limite recusa criar/reativar usuário; vencida ou ausente = somente leitura para todos, o Admin ainda instala a nova; aviso 30 dias antes. Licença Ed25519 emitida pelo fornecedor com script (chave privada fora do repositório). Restauração do banco inteiro só pelo Admin, pela tela, confirmando o nome; backup antes, manutenção, sessões derrubadas, migrações depois. Instalador Inno Setup + WinSW + PostgreSQL 16 e Node portáteis. Família de códigos nova `INS` |
+| 10/12/2026 | Escolhas de implementação da fatia 12: licença vale até `valid_until` inclusive no fuso da org; limite abaixo dos ativos é aceito com aviso (ninguém é desativado); aviso de vencimento para Admin e PMO; varredura, e-mail e backup automático continuam sem licença; a licença traz `orgId`/`orgName` e o instalador cria a org com eles (renovação pelo "código da instalação"); automático depois das 02:00 locais, um por dia; retenção 1–365 vale para todos os tipos, mantendo o mais recente; Inno Setup 7 (o 6 do plano foi substituído pela versão atual) |
 | 10/12/2026 | Aprovadas as escolhas do plano da fatia 10: "atribuído a mim" = tarefa, ação da Retro, issue e impedimento com dono (item de backlog não ganha responsável); "Sprint Goal em risco" = saúde da sprint não verde a até 2 dias do término (avisa PO, SM e Developers); "Review aguardando" = no dia do término sem Review registrada (SM e PO); gate aguardando = TAP pronto (G1), baseline pronta (G2), termo pronto (G4); prazo em X dias com X = 2 padrão, por projeto (Gerente/Responsável/PO), e cada usuário liga/desliga tipo × canal; tipo extra "alerta aberto para mim" (cobre SIM-03 e HIB-04); só recebe quem vê o projeto; CR ao patrocinador e ao Gerente quando abaixo do limite; AUT-01 testada pela regra do método (TRD-05), por quem foi desativado e por ação fora do catálogo; senha do SMTP cifrada com `SPREZZA_SECRET_KEY` e tabela `org_smtp` |
 
 Escolhas de implementação da fatia 3 (sem regra nova, para revisão):
@@ -508,7 +523,7 @@ Escolhas de implementação (sem regra nova, registradas para revisão):
 - Senha e hash nunca entram na auditoria; a troca aparece como `"password_changed": true`.
 - Arquivar (NUC-08) é um UPDATE de `archived_at`; aparece na auditoria como `update`.
 - Log de acesso em arquivo próprio (`apps/api/logs/access.log`, JSON por linha): login ok, falha, bloqueio e logout.
-- Sem proxy reverso: o IP gravado vem da conexão (`trustProxy: false`). Rever no instalador (fatia 12) se houver proxy HTTPS.
+- Sem proxy reverso: o IP gravado vem da conexão (`trustProxy: false`). Fatia 12: o HTTPS é direto na API, sem proxy; mantido.
 
 ## Perguntas abertas para o Igor
 
@@ -537,6 +552,17 @@ Cada uma está no código como `test.todo` com o código no nome, no arquivo da 
 USR-05 não foi transferida: a visibilidade usa `project`, `project_member` e `viewer_scope`, que já existem, e está testada (Colaborador, Leitor com escopo, PMO, Admin, acesso por URL direta). A criação de projeto (fatia 3) precisa respeitar a mesma regra.
 
 ## Pendências
+
+- Fatia 12:
+  - **Instalação limpa numa máquina Windows nova** (critério da §12.1): este Windows é Home, sem Windows Sandbox nem Hyper-V; o teste fica com o Igor, pelo roteiro `installer/TESTE-INSTALACAO.md`. O caminho com serviços (`pg_ctl register`, WinSW, firewall, ACL) não foi executado aqui (exige elevação).
+  - Pergunta ao Igor: os anexos (`files`, FER-05) ficam fora do backup (a §11.2 fala só em `pg_dump`); restaurar devolve referências a arquivos que podem não existir. Incluir a pasta de anexos no backup?
+  - Com a licença vencida o Admin também não faz backup nem restaura (só instala a licença), pela leitura estrita do INS-02. Confirmar.
+  - Trocar tema/densidade (preferências) também é recusado com a licença vencida (INS-02 estrito).
+  - Se as migrações falharem depois da troca de bancos na restauração, o banco anterior já foi apagado: o recurso é o backup `pre-restore` (a mensagem cobre só falha do `pg_restore`). Atualização com migração falha deixa o serviço parado, sem desfazer os arquivos novos.
+  - Sem teste do 503 de manutenção, de nome de backup com `../` pela API (o nome só é aceito se estiver na lista) e da recusa da chave de desenvolvimento rodando o bundle (conferido lendo o `dist`).
+  - O `.exe` não tem assinatura de código (SmartScreen avisa); o certificado HTTPS é autoassinado (o roteiro explica como confiar). O instalador não confere se as portas estão livres.
+  - `docs/spec/13-modelo-de-dados.md` não foi alterado: `license` ganhou `org_name`, `issued_at` e `payload` (alterar só a pedido do Igor, também no Claude Doc).
+  - O pacote leva todas as dependências de produção da API em `node_modules` (só `argon2` e `pg` são usadas fora do bundle).
 
 - Fatia 11:
   - `docs/spec/13-modelo-de-dados.md` não foi alterado: faltam `ops_board_member`, `ops_card.priority` como enum e `gut_score.ops_board_id`/`project_id` nulo (alterar só a pedido do Igor, também no Claude Doc).
