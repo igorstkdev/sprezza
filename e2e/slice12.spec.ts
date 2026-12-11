@@ -116,3 +116,26 @@ test("§11.2 com a licença vencida a faixa aparece e a escrita é recusada (INS
     await installLicense(page, orgId);
   }
 });
+
+test("§2.1 instalação nova: o Admin cadastra a Pessoa e cria o usuário PMO pela tela", async ({ page }) => {
+  await apiLogin(page, USERS.admin);
+  await page.goto("/pessoas");
+  await page.getByRole("button", { name: "Nova pessoa" }).click();
+  const dlg = page.getByRole("dialog", { name: "Nova pessoa" });
+  await dlg.getByLabel("Nome").fill("Paula Primeira PMO");
+  await dlg.getByLabel("E-mail").fill("paula.primeira@exemplo.test");
+  await dlg.getByLabel("Cargo").fill("Analista de PMO");
+  await dlg.getByRole("button", { name: "Nova pessoa" }).click();
+  await expect(page.getByRole("button", { name: "Paula Primeira PMO" })).toBeVisible();
+  await shoot(page, "nova-pessoa");
+
+  await page.goto("/usuarios");
+  await page.getByRole("button", { name: "Novo usuário" }).click();
+  const u = page.getByRole("dialog", { name: "Novo usuário" });
+  await u.getByLabel("Pessoa").selectOption({ label: "Paula Primeira PMO" });
+  await u.getByLabel("Usuário").fill("paula.pmo");
+  await u.getByLabel("Perfil").selectOption({ label: "PMO" });
+  await u.getByLabel("Senha provisória").fill("provisoria-paula-1");
+  await u.getByRole("button", { name: "Criar usuário" }).click();
+  await expect(page.getByText("paula.pmo").first()).toBeVisible();
+});

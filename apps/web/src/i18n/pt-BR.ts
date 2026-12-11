@@ -66,6 +66,9 @@ export const t = {
     department: "Departamento",
     hours: "Horas/semana",
     empty: "Nenhuma pessoa cadastrada.",
+    new: "Nova pessoa",
+    created: "Pessoa cadastrada",
+    newHint: "Para dar acesso ao Sprezza, depois crie o usuário dela em Usuários.",
   },
   users: {
     title: "Usuários",
