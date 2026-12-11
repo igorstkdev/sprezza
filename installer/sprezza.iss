@@ -41,8 +41,12 @@ Source: "TESTE-INSTALACAO.md"; DestDir: "{app}"; Flags: ignoreversion
 Root: HKLM; Subkey: "Software\Sprezza"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:GetDataDir}"; Flags: uninsdeletekey
 Root: HKLM; Subkey: "Software\Sprezza"; ValueType: string; ValueName: "HttpsPort"; ValueData: "{code:GetHttpsPort}"
 
+[Tasks]
+Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
+
 [Icons]
 Name: "{group}\Abrir o Sprezza"; Filename: "https://localhost:{code:GetHttpsPort}/"
+Name: "{autodesktop}\Sprezza"; Filename: "https://localhost:{code:GetHttpsPort}/"; Tasks: desktopicon
 
 [UninstallDelete]
 ; Gravados pelo install.ps1 (não pelo instalador): XML e logs do WinSW.
