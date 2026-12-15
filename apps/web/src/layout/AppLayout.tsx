@@ -59,10 +59,16 @@ export function AppLayout() {
     qc.setQueryData(["session"], { ...session, user: { ...user, theme } });
   }
 
+  // Sair (pedido do Igor, 14/12/2026): encerra a sessão e abre a tela de entrada do mesmo
+  // endereço (na instalação, https://localhost:8443/entrar) com recarga completa, sem
+  // sobrar tela nem dado em memória da sessão que terminou.
   async function logout() {
-    await api("POST", "/api/auth/logout");
-    qc.clear();
-    navigate("/entrar");
+    try {
+      await api("POST", "/api/auth/logout");
+    } finally {
+      qc.clear();
+      window.location.replace("/entrar");
+    }
   }
 
   const groups: { label: string; entries: Entry[] }[] = [

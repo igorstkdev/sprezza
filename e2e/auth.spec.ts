@@ -113,3 +113,16 @@ test("USR-02 / USR-04 admin cria, desativa e reativa usuário; o desativado perd
 
   await other.context().close();
 });
+
+test("Sair encerra a sessão e abre a tela de entrada (pedido do Igor, 14/12/2026)", async ({ browser }) => {
+  const page = await newPage(browser);
+  await login(page, USERS.colab, PASSWORD);
+  await expect(page.getByRole("heading", { name: /^Olá/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Menu da conta/ }).click();
+  await page.getByRole("menuitem", { name: "Sair" }).click();
+  await expect(page).toHaveURL(/\/entrar$/);
+  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
+  // A sessão terminou de verdade: voltar ao início leva de novo à entrada.
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/entrar$/);
+});

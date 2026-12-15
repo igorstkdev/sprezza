@@ -46,4 +46,23 @@ describe("Demonstração", () => {
       await p2.end();
     }
   }, 120_000);
+
+  test("completa uma demonstração carregada por versão anterior, sem duplicar nem trocar o modo", async () => {
+    const { orgId } = await s.newOrg(["admin"]);
+    await s.owner.query("update app_user set username = username || '.old' where username in ('marina.pmo','rafael.gestor','helena.diretora','lucas.po','bianca.sm','tiago.dev')");
+    const { pool, db } = createDb(inject("dbAppUrl"));
+    try {
+      await loadDemo({ app: s.app, db, owner: s.owner, orgId, skipExtras: true });
+      const first = await s.ownerQuery(orgId, "select count(*)::int as n from project where org_id = $1", [orgId]);
+      expect(first.rows[0]!.n).toBe(4);
+      await loadDemo({ app: s.app, db, owner: s.owner, orgId });
+      const codes = await s.ownerQuery(orgId, "select code from project where org_id = $1 order by code", [orgId]);
+      expect(codes.rows.map((r) => r.code)).toEqual(["DEMO-APP", "DEMO-B2B", "DEMO-ERP", "DEMO-EVT", "DEMO-QUOTE"]);
+      const org = await s.ownerQuery(orgId, "select settings ->> 'mode' as mode, (select count(*)::int from company where org_id = $1) as companies from organization where id = $1", [orgId]);
+      expect(org.rows[0]).toMatchObject({ mode: null, companies: 2 });
+      await expect(loadDemo({ app: s.app, db, owner: s.owner, orgId })).rejects.toThrow(/já foi carregada/);
+    } finally {
+      await pool.end();
+    }
+  }, 180_000);
 });

@@ -49,6 +49,20 @@ const PEOPLE: PersonSpec[] = [
   { key: "andre", name: "André Lima", email: "andre.lima@demo.sprezza", jobTitle: "Técnico de Suporte", department: "TI", rate: 80 },
 ];
 
+/** Histórias do DEMO-APP (também usadas para completar uma demonstração antiga). */
+const APP_ITEMS: [string, number][] = [
+  ["Login do representante com o usuário da rede", 3],
+  ["Catálogo de produtos com preço da tabela do cliente", 8],
+  ["Carrinho e envio do pedido", 5],
+  ["Consulta de limite de crédito do cliente", 5],
+  ["Modo sem internet com sincronização", 8],
+  ["Histórico de pedidos do cliente", 3],
+  ["Aviso de produto sem estoque", 3],
+  ["Desconto por volume com aprovação do gerente", 5],
+  ["Assinatura do cliente na tela", 3],
+  ["Relatório de vendas do dia", 2],
+];
+
 export const DEMO_USER_COUNT = PEOPLE.filter((p) => p.user).length;
 
 export async function loadDemo(opts: {
@@ -57,6 +71,8 @@ export async function loadDemo(opts: {
   owner: pg.Pool;
   orgId: string;
   log?: (msg: string) => void;
+  /** Só para testes: carrega como a versão 1.0.0 (sem as partes de 14/12/2026). */
+  skipExtras?: boolean;
 }): Promise<DemoResult> {
   const { app, owner, orgId } = opts;
   const log = opts.log ?? (() => undefined);
@@ -126,9 +142,225 @@ export async function loadDemo(opts: {
     return `sprezza_session=${r.cookies.find((c) => c.name === "sprezza_session")!.value}`;
   }
 
+  /**
+   * Partes da demonstração acrescentadas em 14/12/2026: datas reais das sprints do DEMO-APP,
+   * o Scrum concluído DEMO-QUOTE, o portfólio com programas e as empresas do grupo.
+   * Rodam na carga completa e também para completar uma demonstração carregada antes.
+   */
+  async function extras(
+    P: Record<string, string>,
+    L: { pmo: Ck; mgr: Ck; po: Ck; sm: Ck; dev: Ck },
+    ref: { erp: string; app2: string; b2b: string; evt: string; board: string; s1: string; s2: string; ids: string[] },
+    setColab: boolean,
+  ) {
+    const { pmo, mgr, po, sm, dev } = L;
+    void mgr;
+    const { s1, s2, ids } = ref;
+    const erp = { id: ref.erp };
+    const app2 = { id: ref.app2 };
+    const b2b = { id: ref.b2b };
+    const evt = { id: ref.evt };
+    const board = { id: ref.board };
+  // Burndown das sprints encerradas dia a dia: datas recuadas como no uso real.
+  await inOrg(async (c) => {
+    await c.query("set local session_replication_role = replica");
+    const doneOn: [string, number][] = [[ids[0]!, -27], [ids[1]!, -21], [ids[2]!, -17], [ids[3]!, -10], [ids[5]!, -6]];
+    for (const [id, off] of doneOn) {
+      await c.query("update backlog_item set done_at = $2::timestamptz where id = $1", [id, `${day(off)} 16:00:00-03`]);
+    }
+    for (const [sid, start, end] of [[s1, -29, -16], [s2, -15, -2]] as [string, number, number][]) {
+      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [sid, `${day(start)} 08:00:00-03`]);
+      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [sid, `${day(start)} 09:00:00-03`, `${day(end)} 18:00:00-03`]);
+    }
+  });
+
+  // =====================================================================
+  // 4b) Scrum concluído: desenvolvimento do Quote (pedido do Igor, 14/12/2026)
+  //     5 sprints de 2 semanas, burndown e velocity reais, projeto encerrado.
+  // =====================================================================
+  log("Scrum concluído: DEMO-QUOTE");
+  const quote = await req(mgr, "POST", "/api/projects", {
+    code: "DEMO-QUOTE", name: "Desenvolvimento do Quote", type: "scrum", department: "TI",
+    description: "Sistema de cotação de frete: FTL, Spot, ad valorem, rastreio e plano de vigência, instalado no servidor local.",
+    productOwnerPersonId: P.lucas, scrumMasterPersonId: P.bianca, developerPersonIds: [P.tiago, P.fernanda, P.juliana],
+    sprintLengthDays: 14, estimation: "points", startDate: day(-100), endDate: day(-31), tags: ["cotação", "frete", "produto"],
+  }, 201);
+  const Q = `/api/projects/${quote.id}/scrum`;
+  await req(sm, "POST", `${Q}/dod`, { criteria: ["Código revisado por outra pessoa", "Testes automatizados passando", "Aceito pelo comercial em homologação", "Manual atualizado"] }, 201);
+  const qGoal = await req(po, "POST", `${Q}/product-goals`, { text: "Comercial cota um frete em menos de 2 minutos, com as regras da empresa" }, 201);
+  void qGoal;
+  const qDod = await req(dev, "GET", `${Q}/dod`);
+  const qDodIds = ((qDod.current as { criteria: { id: string }[] }).criteria).map((c) => c.id);
+  const qItems: [string, number][] = [
+    ["Login com perfis e senha provisória", 5], // 0
+    ["Cadastro de clientes e rotas", 8], // 1
+    ["Tabela de frete por faixa de peso", 5], // 2
+    ["Cotação FTL por rota", 8], // 3
+    ["Condições Spot com validade", 5], // 4
+    ["Ad valorem configurável por cliente", 3], // 5
+    ["Exportar cotação em PDF com a marca", 5], // 6
+    ["Links de rastreio da carga", 3], // 7
+    ["Histórico de cotações por cliente", 5], // 8
+    ["Aprovação de desconto acima da alçada", 8], // 9
+    ["Plano de vigência e bloqueio no vencimento", 8], // 10
+    ["Busca global", 5], // 11
+    ["Painel de cotações do dia", 3], // 12
+    ["Instalador local com serviço do Windows", 8], // 13
+    ["Backup automático diário", 5], // 14
+    ["Configurações: links úteis e condições", 5], // 15
+    ["Licença por ambiente", 5], // 16
+    ["Ajustes do piloto com o comercial", 3], // 17
+    ["Manual do usuário", 2], // 18
+  ];
+  const qIds: string[] = [];
+  for (const [title, estimate] of qItems) {
+    const it = await req(dev, "POST", `${Q}/backlog`, { title, kind: "story", estimate, acceptanceCriteria: "Aceito pelo comercial em homologação" }, 201);
+    await req(po, "POST", `${Q}/backlog/${it.id}/refine`);
+    qIds.push(it.id as string);
+  }
+  // Cada sprint: itens, o dia (0 a 13) em que cada um ficou Feito (null = volta ao backlog) e a Retro.
+  const qSprints: { start: number; goal: string; items: [number, number | null][]; feedback: string; wentWell: string; toImprove: string }[] = [
+    { start: -100, goal: "Comercial entra e cadastra clientes e rotas", items: [[0, 3], [1, 8], [2, 12]],
+      feedback: "Comercial pediu importar a tabela de rotas por planilha", wentWell: "Pareamento nas regras de faixa de peso", toImprove: "Massa de testes chegou tarde" },
+    { start: -86, goal: "Primeira cotação FTL completa", items: [[3, 6], [4, 9], [5, 11], [6, null]],
+      feedback: "Cotação FTL aprovada; PDF precisa da logo e das condições", wentWell: "Validação diária com o PO", toImprove: "PDF subestimado: quebrar histórias de layout" },
+    { start: -72, goal: "Cotação pronta para enviar ao cliente", items: [[6, 4], [7, 5], [8, 9], [9, 12]],
+      feedback: "Aprovação de desconto resolveu a fila do gerente", wentWell: "Nenhum item devolvido", toImprove: "Ambiente de homologação lento" },
+    { start: -58, goal: "Sistema protegido pelo plano de vigência e instalável", items: [[10, 5], [11, 7], [12, 8], [13, 12]],
+      feedback: "Instalador aprovado na máquina do comercial", wentWell: "Busca global elogiada no piloto", toImprove: "Documentar o passo a passo de instalação" },
+    { start: -44, goal: "Piloto em produção com backup e licença", items: [[14, 3], [15, 6], [16, 9], [17, 11], [18, 13]],
+      feedback: "Piloto aprovado: cotação média em 1 min 40 s", wentWell: "Entrega contínua no piloto", toImprove: "Combinar janela de atualização com o comercial" },
+  ];
+  const qFinish = async (id: string) => {
+    await req(dev, "POST", `${Q}/backlog/${id}/status`, { status: "in_progress" });
+    await req(dev, "POST", `${Q}/backlog/${id}/dod-checks`, { checked: qDodIds });
+    await req(dev, "POST", `${Q}/backlog/${id}/done`);
+  };
+  const qHistory: { sprintId: string; start: string; end: string; done: [string, string][] }[] = [];
+  for (const spec of qSprints) {
+    const start = day(spec.start);
+    const end = day(spec.start + 13);
+    const sp = await req(dev, "POST", `${Q}/sprints`, undefined, 201);
+    await req(dev, "PATCH", `${Q}/sprints/${sp.id}`, { goal: spec.goal, plan: spec.items.map(([i]) => qItems[i]![0]).join("; "), startDate: start, endDate: end });
+    for (const [i] of spec.items) await req(dev, "POST", `${Q}/sprints/${sp.id}/items`, { backlogItemId: qIds[i] }, 201);
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/start`, { heldOn: start, durationMinutes: 120 });
+    for (const d of [2, 5, 9]) await req(dev, "POST", `${Q}/sprints/${sp.id}/dailies`, { heldOn: day(spec.start + d), durationMinutes: 15 }, 201);
+    const done: [string, string][] = [];
+    for (const [i, d] of spec.items) {
+      if (d === null) await req(dev, "POST", `${Q}/backlog/${qIds[i]}/status`, { status: "in_progress" });
+      else {
+        await qFinish(qIds[i]!);
+        done.push([qIds[i]!, day(spec.start + d)]);
+      }
+    }
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/review/open`);
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/review`, {
+      heldOn: end, durationMinutes: 60, presentedItemIds: done.map(([id]) => id), feedback: spec.feedback,
+      backlogAdjustments: "Prioridades revisadas com o comercial",
+    });
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/retro/open`);
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/retro`, {
+      heldOn: end, durationMinutes: 45, wentWell: spec.wentWell, toImprove: spec.toImprove,
+      actions: [{ description: spec.toImprove, ownerPersonId: P.bianca }],
+    });
+    await req(sm, "POST", `${Q}/sprints/${sp.id}/close`);
+    qHistory.push({ sprintId: sp.id as string, start, end, done });
+  }
+  await req(sm, "POST", `/api/projects/${quote.id}/lessons`, {
+    situation: "Histórias de layout (PDF) estimadas como simples voltaram ao backlog",
+    impact: "A sprint 2 entregou 16 de 21 pontos",
+    recommendation: "Quebrar histórias de layout e validar um protótipo com o PO na Planning",
+    category: "Planejamento", tags: ["estimativa", "layout"],
+  }, 201);
+  await req(po, "POST", `/api/projects/${quote.id}/scrum/close`, { goalOutcome: "achieved" });
+  // Histórico: o fluxo acabou de ser gravado "agora"; as datas são recuadas para as da
+  // sprint, como no uso real (burndown e velocity passam a contar dia a dia).
+  await inOrg(async (c) => {
+    await c.query("set local session_replication_role = replica");
+    for (const h of qHistory) {
+      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [h.sprintId, `${h.start} 09:00:00-03`, `${h.end} 18:00:00-03`]);
+      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [h.sprintId, `${h.start} 08:00:00-03`]);
+      await c.query("update sprint_event set held_on = $2 where sprint_id = $1 and kind = 'planning'", [h.sprintId, h.start]);
+      for (const [itemId, d] of h.done) {
+        await c.query("update backlog_item set done_at = $2::timestamptz, updated_at = $2::timestamptz where id = $1", [itemId, `${d} 16:00:00-03`]);
+      }
+    }
+    await c.query("update project set updated_at = $2::timestamptz where id = $1", [quote.id, `${day(-29)} 17:00:00-03`]);
+  });
+
+  // =====================================================================
+  // 6) Portfólio, programas e empresas do grupo (pedido do Igor, 14/12/2026)
+  // =====================================================================
+  log("Portfólio, programas e empresas do grupo");
+  const pf = await req(pmo, "POST", "/api/portfolios", { name: "Transformação digital", description: "Iniciativas que mudam como vendemos e operamos" }, 201);
+  const progChannels = await req(pmo, "POST", "/api/programs", { name: "Canais digitais", portfolioId: pf.id }, 201);
+  const progOps = await req(pmo, "POST", "/api/programs", { name: "Eficiência operacional", portfolioId: pf.id }, 201);
+  for (const [pid, prog] of [[app2.id, progChannels.id], [b2b.id, progChannels.id], [quote.id, progChannels.id], [erp.id, progOps.id], [evt.id, progOps.id]] as [string, string][]) {
+    await req(pmo, "PATCH", `/api/projects/${pid}/program`, { programId: prog });
+  }
+  const logo = (initials: string, color: string) =>
+    `data:image/svg+xml;base64,${Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/>` +
+        `<text x="32" y="41" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#ffffff">${initials}</text></svg>`,
+    ).toString("base64")}`;
+  const aurora = await req(pmo, "POST", "/api/companies", { name: "Aurora Distribuidora", shortName: "AURORA", logo: logo("AD", "#0F766E") }, 201);
+  const horizonte = await req(pmo, "POST", "/api/companies", { name: "Horizonte Atacado", shortName: "HORIZONTE", logo: logo("HA", "#4F46E5") }, 201);
+  const setCompanies = (pid: string, companyId: string, participantIds: string[] = []) =>
+    req(pmo, "PUT", `/api/projects/${pid}/companies`, { companyId, participantIds }, 204);
+  await setCompanies(erp.id as string, aurora.id as string);
+  await setCompanies(app2.id as string, aurora.id as string);
+  await setCompanies(evt.id as string, aurora.id as string);
+  // Projeto compartilhado: a Aurora lidera, a Horizonte participa.
+  await setCompanies(b2b.id as string, aurora.id as string, [horizonte.id as string]);
+  await setCompanies(quote.id as string, horizonte.id as string);
+  await inOrg(async (c) => {
+    await c.query("update person set company_id = $1 where id = any($2)", [aurora.id, ["helena", "lucas", "camila", "andre", "pedro"].map((k) => P[k])]);
+    await c.query("update person set company_id = $1 where id = any($2)", [horizonte.id, ["fernanda", "juliana"].map((k) => P[k])]);
+    await c.query("update ops_board set company_id = $1 where id = $2", [aurora.id, board.id]);
+    // Grupo com duas empresas: modo Colab (a marca da empresa aparece no menu). Ao completar
+    // uma demonstração antiga, a escolha do ambiente fica como está.
+    if (setColab) await c.query(`update organization set settings = settings || '{"mode": "colab"}'::jsonb where id = $1`, [orgId]);
+  });
+
+  }
+
   // ---------- conferências (o dono do banco não passa pela RLS: filtrar a org) ----------
   const existing = await inOrg((c) => c.query("select 1 from project where org_id = $1 and code like $2 limit 1", [orgId, `${DEMO_CODE_PREFIX}%`]));
-  if (existing.rowCount) throw new Error("A demonstração já foi carregada nesta organização (há projetos DEMO-).");
+  if (existing.rowCount) {
+    // Demonstração carregada por uma versão anterior: completa só o que falta (sem mexer no resto).
+    const codes = await inOrg((c) => c.query<{ id: string; code: string }>("select id, code from project where org_id = $1 and code like $2", [orgId, `${DEMO_CODE_PREFIX}%`]));
+    const byCode = new Map(codes.rows.map((r) => [r.code, r.id]));
+    if (byCode.has("DEMO-QUOTE")) throw new Error("A demonstração já foi carregada nesta organização (há projetos DEMO-).");
+    for (const code of ["DEMO-ERP", "DEMO-APP", "DEMO-B2B", "DEMO-EVT"]) {
+      if (!byCode.has(code)) throw new Error(`Para completar a demonstração falta o projeto ${code}.`);
+    }
+    log("Completando a demonstração carregada antes");
+    const people = await inOrg((c) => c.query<{ id: string; email: string }>("select id, email from person where org_id = $1 and email = any($2)", [orgId, PEOPLE.map((x) => x.email)]));
+    const P: Record<string, string> = {};
+    for (const x of PEOPLE) {
+      const row = people.rows.find((r) => r.email === x.email);
+      if (!row) throw new Error(`Para completar a demonstração falta a pessoa ${x.name}.`);
+      P[x.key] = row.id;
+    }
+    const L = { pmo: await login("marina.pmo"), mgr: await login("rafael.gestor"), po: await login("lucas.po"), sm: await login("bianca.sm"), dev: await login("tiago.dev") };
+    const appId = byCode.get("DEMO-APP")!;
+    const sprints = await inOrg((c) => c.query<{ id: string; number: number }>(
+      "select s.id, s.number from sprint s join agile_scope a on a.id = s.agile_scope_id where a.project_id = $1 and a.wbs_node_id is null order by s.number", [appId]));
+    const items = await inOrg((c) => c.query<{ id: string; title: string }>(
+      "select b.id, b.title from backlog_item b join agile_scope a on a.id = b.agile_scope_id where a.project_id = $1 and a.wbs_node_id is null", [appId]));
+    const boardRow = await inOrg((c) => c.query<{ id: string }>("select id from ops_board where org_id = $1 and name = 'Service Desk de TI' and archived_at is null", [orgId]));
+    const s1 = sprints.rows.find((x) => x.number === 1)?.id;
+    const s2 = sprints.rows.find((x) => x.number === 2)?.id;
+    if (!s1 || !s2 || !boardRow.rows[0]) throw new Error("A demonstração anterior está incompleta (sprints do DEMO-APP ou quadro).");
+    const ids = APP_ITEMS.map(([title]) => items.rows.find((x) => x.title === title)?.id ?? "");
+    await extras(P, L, {
+      erp: byCode.get("DEMO-ERP")!, app2: appId, b2b: byCode.get("DEMO-B2B")!, evt: byCode.get("DEMO-EVT")!,
+      board: boardRow.rows[0].id, s1, s2, ids,
+    }, false);
+    log("Calculando saúde e indicadores");
+    await runDailySweep(opts.db, { orgIds: [orgId] });
+    return demoResult();
+  }
   const taken = await inOrg((c) =>
     c.query<{ username: string }>("select username from app_user where username = any($1)", [PEOPLE.flatMap((p) => (p.user ? [p.user.username] : []))]),
   );
@@ -295,18 +527,7 @@ export async function loadDemo(opts: {
   const S = `/api/projects/${app2.id}/scrum`;
   await req(sm, "POST", `${S}/dod`, { criteria: ["Código revisado por outra pessoa", "Testes automatizados passando", "Validado pelo PO em homologação"] }, 201);
   await req(po, "POST", `${S}/product-goals`, { text: "Representante fecha um pedido completo pelo app em menos de 3 minutos" }, 201);
-  const items: [string, number][] = [
-    ["Login do representante com o usuário da rede", 3],
-    ["Catálogo de produtos com preço da tabela do cliente", 8],
-    ["Carrinho e envio do pedido", 5],
-    ["Consulta de limite de crédito do cliente", 5],
-    ["Modo sem internet com sincronização", 8],
-    ["Histórico de pedidos do cliente", 3],
-    ["Aviso de produto sem estoque", 3],
-    ["Desconto por volume com aprovação do gerente", 5],
-    ["Assinatura do cliente na tela", 3],
-    ["Relatório de vendas do dia", 2],
-  ];
+  const items = APP_ITEMS;
   const ids: string[] = [];
   for (const [title, estimate] of items) {
     const it = await req(dev, "POST", `${S}/backlog`, { title, kind: "story", estimate, acceptanceCriteria: "Validado com dois representantes" }, 201);
@@ -353,18 +574,6 @@ export async function loadDemo(opts: {
   await sprint(S, day(-1), day(12), "Representante vende sem internet", "Modo offline e aviso de estoque", [ids[4]!, ids[6]!, ids[7]!]);
   await finish(S, ids[6]!);
   await req(dev, "POST", `${S}/backlog/${ids[4]}/status`, { status: "in_progress" });
-  // Burndown das sprints encerradas dia a dia: datas recuadas como no uso real.
-  await inOrg(async (c) => {
-    await c.query("set local session_replication_role = replica");
-    const doneOn: [string, number][] = [[ids[0]!, -27], [ids[1]!, -21], [ids[2]!, -17], [ids[3]!, -10], [ids[5]!, -6]];
-    for (const [id, off] of doneOn) {
-      await c.query("update backlog_item set done_at = $2::timestamptz where id = $1", [id, `${day(off)} 16:00:00-03`]);
-    }
-    for (const [sid, start, end] of [[s1, -29, -16], [s2, -15, -2]] as [string, number, number][]) {
-      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [sid, `${day(start)} 08:00:00-03`]);
-      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [sid, `${day(start)} 09:00:00-03`, `${day(end)} 18:00:00-03`]);
-    }
-  });
 
   // =====================================================================
   // 3) Híbrido: portal B2B com infraestrutura preditiva e portal ágil
@@ -462,120 +671,6 @@ export async function loadDemo(opts: {
   await simpleTask("Pesquisa de satisfação", "Pós-evento", "camila", 36, 40, "not_started", 0);
 
   // =====================================================================
-  // 4b) Scrum concluído: desenvolvimento do Quote (pedido do Igor, 14/12/2026)
-  //     5 sprints de 2 semanas, burndown e velocity reais, projeto encerrado.
-  // =====================================================================
-  log("Scrum concluído: DEMO-QUOTE");
-  const quote = await req(mgr, "POST", "/api/projects", {
-    code: "DEMO-QUOTE", name: "Desenvolvimento do Quote", type: "scrum", department: "TI",
-    description: "Sistema de cotação de frete: FTL, Spot, ad valorem, rastreio e plano de vigência, instalado no servidor local.",
-    productOwnerPersonId: P.lucas, scrumMasterPersonId: P.bianca, developerPersonIds: [P.tiago, P.fernanda, P.juliana],
-    sprintLengthDays: 14, estimation: "points", startDate: day(-100), endDate: day(-31), tags: ["cotação", "frete", "produto"],
-  }, 201);
-  const Q = `/api/projects/${quote.id}/scrum`;
-  await req(sm, "POST", `${Q}/dod`, { criteria: ["Código revisado por outra pessoa", "Testes automatizados passando", "Aceito pelo comercial em homologação", "Manual atualizado"] }, 201);
-  const qGoal = await req(po, "POST", `${Q}/product-goals`, { text: "Comercial cota um frete em menos de 2 minutos, com as regras da empresa" }, 201);
-  void qGoal;
-  const qDod = await req(dev, "GET", `${Q}/dod`);
-  const qDodIds = ((qDod.current as { criteria: { id: string }[] }).criteria).map((c) => c.id);
-  const qItems: [string, number][] = [
-    ["Login com perfis e senha provisória", 5], // 0
-    ["Cadastro de clientes e rotas", 8], // 1
-    ["Tabela de frete por faixa de peso", 5], // 2
-    ["Cotação FTL por rota", 8], // 3
-    ["Condições Spot com validade", 5], // 4
-    ["Ad valorem configurável por cliente", 3], // 5
-    ["Exportar cotação em PDF com a marca", 5], // 6
-    ["Links de rastreio da carga", 3], // 7
-    ["Histórico de cotações por cliente", 5], // 8
-    ["Aprovação de desconto acima da alçada", 8], // 9
-    ["Plano de vigência e bloqueio no vencimento", 8], // 10
-    ["Busca global", 5], // 11
-    ["Painel de cotações do dia", 3], // 12
-    ["Instalador local com serviço do Windows", 8], // 13
-    ["Backup automático diário", 5], // 14
-    ["Configurações: links úteis e condições", 5], // 15
-    ["Licença por ambiente", 5], // 16
-    ["Ajustes do piloto com o comercial", 3], // 17
-    ["Manual do usuário", 2], // 18
-  ];
-  const qIds: string[] = [];
-  for (const [title, estimate] of qItems) {
-    const it = await req(dev, "POST", `${Q}/backlog`, { title, kind: "story", estimate, acceptanceCriteria: "Aceito pelo comercial em homologação" }, 201);
-    await req(po, "POST", `${Q}/backlog/${it.id}/refine`);
-    qIds.push(it.id as string);
-  }
-  // Cada sprint: itens, o dia (0 a 13) em que cada um ficou Feito (null = volta ao backlog) e a Retro.
-  const qSprints: { start: number; goal: string; items: [number, number | null][]; feedback: string; wentWell: string; toImprove: string }[] = [
-    { start: -100, goal: "Comercial entra e cadastra clientes e rotas", items: [[0, 3], [1, 8], [2, 12]],
-      feedback: "Comercial pediu importar a tabela de rotas por planilha", wentWell: "Pareamento nas regras de faixa de peso", toImprove: "Massa de testes chegou tarde" },
-    { start: -86, goal: "Primeira cotação FTL completa", items: [[3, 6], [4, 9], [5, 11], [6, null]],
-      feedback: "Cotação FTL aprovada; PDF precisa da logo e das condições", wentWell: "Validação diária com o PO", toImprove: "PDF subestimado: quebrar histórias de layout" },
-    { start: -72, goal: "Cotação pronta para enviar ao cliente", items: [[6, 4], [7, 5], [8, 9], [9, 12]],
-      feedback: "Aprovação de desconto resolveu a fila do gerente", wentWell: "Nenhum item devolvido", toImprove: "Ambiente de homologação lento" },
-    { start: -58, goal: "Sistema protegido pelo plano de vigência e instalável", items: [[10, 5], [11, 7], [12, 8], [13, 12]],
-      feedback: "Instalador aprovado na máquina do comercial", wentWell: "Busca global elogiada no piloto", toImprove: "Documentar o passo a passo de instalação" },
-    { start: -44, goal: "Piloto em produção com backup e licença", items: [[14, 3], [15, 6], [16, 9], [17, 11], [18, 13]],
-      feedback: "Piloto aprovado: cotação média em 1 min 40 s", wentWell: "Entrega contínua no piloto", toImprove: "Combinar janela de atualização com o comercial" },
-  ];
-  const qFinish = async (id: string) => {
-    await req(dev, "POST", `${Q}/backlog/${id}/status`, { status: "in_progress" });
-    await req(dev, "POST", `${Q}/backlog/${id}/dod-checks`, { checked: qDodIds });
-    await req(dev, "POST", `${Q}/backlog/${id}/done`);
-  };
-  const qHistory: { sprintId: string; start: string; end: string; done: [string, string][] }[] = [];
-  for (const spec of qSprints) {
-    const start = day(spec.start);
-    const end = day(spec.start + 13);
-    const sp = await req(dev, "POST", `${Q}/sprints`, undefined, 201);
-    await req(dev, "PATCH", `${Q}/sprints/${sp.id}`, { goal: spec.goal, plan: spec.items.map(([i]) => qItems[i]![0]).join("; "), startDate: start, endDate: end });
-    for (const [i] of spec.items) await req(dev, "POST", `${Q}/sprints/${sp.id}/items`, { backlogItemId: qIds[i] }, 201);
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/start`, { heldOn: start, durationMinutes: 120 });
-    for (const d of [2, 5, 9]) await req(dev, "POST", `${Q}/sprints/${sp.id}/dailies`, { heldOn: day(spec.start + d), durationMinutes: 15 }, 201);
-    const done: [string, string][] = [];
-    for (const [i, d] of spec.items) {
-      if (d === null) await req(dev, "POST", `${Q}/backlog/${qIds[i]}/status`, { status: "in_progress" });
-      else {
-        await qFinish(qIds[i]!);
-        done.push([qIds[i]!, day(spec.start + d)]);
-      }
-    }
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/review/open`);
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/review`, {
-      heldOn: end, durationMinutes: 60, presentedItemIds: done.map(([id]) => id), feedback: spec.feedback,
-      backlogAdjustments: "Prioridades revisadas com o comercial",
-    });
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/retro/open`);
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/retro`, {
-      heldOn: end, durationMinutes: 45, wentWell: spec.wentWell, toImprove: spec.toImprove,
-      actions: [{ description: spec.toImprove, ownerPersonId: P.bianca }],
-    });
-    await req(sm, "POST", `${Q}/sprints/${sp.id}/close`);
-    qHistory.push({ sprintId: sp.id as string, start, end, done });
-  }
-  await req(sm, "POST", `/api/projects/${quote.id}/lessons`, {
-    situation: "Histórias de layout (PDF) estimadas como simples voltaram ao backlog",
-    impact: "A sprint 2 entregou 16 de 21 pontos",
-    recommendation: "Quebrar histórias de layout e validar um protótipo com o PO na Planning",
-    category: "Planejamento", tags: ["estimativa", "layout"],
-  }, 201);
-  await req(po, "POST", `/api/projects/${quote.id}/scrum/close`, { goalOutcome: "achieved" });
-  // Histórico: o fluxo acabou de ser gravado "agora"; as datas são recuadas para as da
-  // sprint, como no uso real (burndown e velocity passam a contar dia a dia).
-  await inOrg(async (c) => {
-    await c.query("set local session_replication_role = replica");
-    for (const h of qHistory) {
-      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [h.sprintId, `${h.start} 09:00:00-03`, `${h.end} 18:00:00-03`]);
-      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [h.sprintId, `${h.start} 08:00:00-03`]);
-      await c.query("update sprint_event set held_on = $2 where sprint_id = $1 and kind = 'planning'", [h.sprintId, h.start]);
-      for (const [itemId, d] of h.done) {
-        await c.query("update backlog_item set done_at = $2::timestamptz, updated_at = $2::timestamptz where id = $1", [itemId, `${d} 16:00:00-03`]);
-      }
-    }
-    await c.query("update project set updated_at = $2::timestamptz where id = $1", [quote.id, `${day(-29)} 17:00:00-03`]);
-  });
-
-  // =====================================================================
   // 5) Quadro Operacional: service desk de TI, com histórico de 6 semanas
   // =====================================================================
   log("Quadro Operacional: Service Desk de TI");
@@ -635,43 +730,18 @@ export async function loadDemo(opts: {
     }
   });
 
-  // =====================================================================
-  // 6) Portfólio, programas e empresas do grupo (pedido do Igor, 14/12/2026)
-  // =====================================================================
-  log("Portfólio, programas e empresas do grupo");
-  const pf = await req(pmo, "POST", "/api/portfolios", { name: "Transformação digital", description: "Iniciativas que mudam como vendemos e operamos" }, 201);
-  const progChannels = await req(pmo, "POST", "/api/programs", { name: "Canais digitais", portfolioId: pf.id }, 201);
-  const progOps = await req(pmo, "POST", "/api/programs", { name: "Eficiência operacional", portfolioId: pf.id }, 201);
-  for (const [pid, prog] of [[app2.id, progChannels.id], [b2b.id, progChannels.id], [quote.id, progChannels.id], [erp.id, progOps.id], [evt.id, progOps.id]] as [string, string][]) {
-    await req(pmo, "PATCH", `/api/projects/${pid}/program`, { programId: prog });
-  }
-  const logo = (initials: string, color: string) =>
-    `data:image/svg+xml;base64,${Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/>` +
-        `<text x="32" y="41" text-anchor="middle" font-family="Arial, sans-serif" font-size="24" font-weight="700" fill="#ffffff">${initials}</text></svg>`,
-    ).toString("base64")}`;
-  const aurora = await req(pmo, "POST", "/api/companies", { name: "Aurora Distribuidora", shortName: "AURORA", logo: logo("AD", "#0F766E") }, 201);
-  const horizonte = await req(pmo, "POST", "/api/companies", { name: "Horizonte Atacado", shortName: "HORIZONTE", logo: logo("HA", "#4F46E5") }, 201);
-  const setCompanies = (pid: string, companyId: string, participantIds: string[] = []) =>
-    req(pmo, "PUT", `/api/projects/${pid}/companies`, { companyId, participantIds }, 204);
-  await setCompanies(erp.id as string, aurora.id as string);
-  await setCompanies(app2.id as string, aurora.id as string);
-  await setCompanies(evt.id as string, aurora.id as string);
-  // Projeto compartilhado: a Aurora lidera, a Horizonte participa.
-  await setCompanies(b2b.id as string, aurora.id as string, [horizonte.id as string]);
-  await setCompanies(quote.id as string, horizonte.id as string);
-  await inOrg(async (c) => {
-    await c.query("update person set company_id = $1 where id = any($2)", [aurora.id, ["helena", "lucas", "camila", "andre", "pedro"].map((k) => P[k])]);
-    await c.query("update person set company_id = $1 where id = any($2)", [horizonte.id, ["fernanda", "juliana"].map((k) => P[k])]);
-    await c.query("update ops_board set company_id = $1 where id = $2", [aurora.id, board.id]);
-    // Grupo com duas empresas: modo Colab (a marca da empresa aparece no menu).
-    await c.query(`update organization set settings = settings || '{"mode": "colab"}'::jsonb where id = $1`, [orgId]);
-  });
+  if (!opts.skipExtras) await extras(P, { pmo, mgr, po, sm, dev }, {
+    erp: erp.id as string, app2: app2.id as string, b2b: b2b.id as string, evt: evt.id as string,
+    board: board.id as string, s1, s2, ids,
+  }, true);
 
   // Saúde, aderência e avisos do dia, como a varredura faria.
   log("Calculando saúde e indicadores");
   await runDailySweep(opts.db, { orgIds: [orgId] });
+  return demoResult();
+}
 
+function demoResult(): DemoResult {
   return {
     users: PEOPLE.filter((p) => p.user).map((p) => ({ username: p.user!.username, name: p.name, role: p.jobTitle })),
     projects: [
