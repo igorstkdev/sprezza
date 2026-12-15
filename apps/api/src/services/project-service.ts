@@ -3,12 +3,19 @@ import { ensureGates } from "./gate-service.js";
 import { sql, type SQL } from "drizzle-orm";
 import type { HealthLevel, ProjectInput } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isGroupPmo, isPmo, assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { textArray } from "../lib/format.js";
 import { evaluateOverload } from "./allocation-service.js";
 import { createScrum } from "./scrum-service.js";
+import { setLeadCompany } from "./company-service.js";
 import { evaluateOverdue, orgToday, recomputeSimpleHealth } from "./simple-rules-service.js";
+
+export interface CompanyRef {
+  id: string;
+  name: string;
+  shortName: string;
+}
 
 export interface ProjectSummary {
   id: string;
@@ -28,6 +35,10 @@ export interface ProjectSummary {
   programId: string | null;
   programName: string | null;
   portfolioName: string | null;
+  /** GRP-02: empresa líder e participantes (vazio fora de grupo). */
+  companyId: string | null;
+  company: CompanyRef | null;
+  participants: CompanyRef[];
   /** Saúde calculada (§8.1); null enquanto o tipo não tem cálculo. */
   health: {
     overall: HealthLevel; schedule: HealthLevel; cost: HealthLevel; sprint: HealthLevel;
@@ -35,11 +46,20 @@ export interface ProjectSummary {
   } | null;
 }
 
-/** PMO vê todos; os demais, só onde são membros; Leitor também onde tem escopo concedido. */
+/** GRP-01: o projeto é da empresa (líder ou participante). */
+export function ofCompany(companyId: string, alias = sql`p`): SQL {
+  return sql`(${alias}.company_id = ${companyId} or exists (select 1 from project_company pc
+      where pc.project_id = ${alias}.id and pc.company_id = ${companyId} and pc.archived_at is null))`;
+}
+
+/**
+ * PMO do grupo vê todos; PMO de empresa, os da empresa dele (GRP-01) e onde é membro;
+ * os demais, só onde são membros; Leitor também onde tem escopo concedido.
+ */
 export function visibleTo(auth: AuthCtx): SQL {
-  if (auth.role === "pmo") return sql`true`;
   const member = sql`exists (select 1 from project_member m
       where m.project_id = p.id and m.person_id = ${auth.personId} and m.archived_at is null)`;
+  if (isPmo(auth)) return isGroupPmo(auth) ? sql`true` : sql`(${ofCompany(auth.companyScope!)} or ${member})`;
   if (auth.role !== "viewer") return member;
   return sql`(${member} or exists (select 1 from viewer_scope v
       left join program pr on pr.id = p.program_id
@@ -56,7 +76,12 @@ const COLUMNS = sql`p.id, p.code, p.name, p.type, p.status, p.phase,
   (select f.name from program g join portfolio f on f.id = g.portfolio_id where g.id = p.program_id) as "portfolioName",
   (select json_build_object('overall', h.overall, 'schedule', h.schedule, 'cost', h.cost, 'sprint', h.sprint,
             'risks', h.risks, 'issues', h.issues, 'declared', h.declared)
-     from project_health h where h.project_id = p.id) as health`;
+     from project_health h where h.project_id = p.id) as health,
+  p.company_id as "companyId",
+  (select json_build_object('id', c.id, 'name', c.name, 'shortName', c.short_name) from company c where c.id = p.company_id) as company,
+  coalesce((select json_agg(json_build_object('id', c.id, 'name', c.name, 'shortName', c.short_name) order by c.short_name)
+     from project_company pc join company c on c.id = pc.company_id
+     where pc.project_id = p.id and pc.archived_at is null), '[]'::json) as participants`;
 
 export function listProjects(db: Db, auth: AuthCtx): Promise<ProjectSummary[]> {
   return withTx(db, dbCtx(auth), async (tx) => {
@@ -72,15 +97,16 @@ export function listProjects(db: Db, auth: AuthCtx): Promise<ProjectSummary[]> {
  * Mesmo critério da auditoria do Gestor (decisão do Igor, 03/12/2026).
  */
 export async function assertManagesProject(tx: Tx, auth: AuthCtx, projectId: string, what: string): Promise<void> {
-  const r = await tx.execute<{ manages: boolean } & Record<string, unknown>>(
+  const r = await tx.execute<{ manages: boolean; visible: boolean } & Record<string, unknown>>(
     sql`select exists (select 1 from project_member m
           where m.project_id = p.id and m.person_id = ${auth.personId}
-            and m.role in ('project_manager', 'responsible') and m.archived_at is null) as manages
+            and m.role in ('project_manager', 'responsible') and m.archived_at is null) as manages,
+          ${visibleTo(auth)} as visible
         from project p where p.id = ${projectId} and p.archived_at is null`,
   );
   const row = r.rows[0];
   if (!row) throw notFound("Projeto");
-  if (auth.role === "pmo" || (auth.role === "manager" && row.manages)) return;
+  if ((isPmo(auth) && row.visible) || (auth.role === "manager" && row.manages)) return;
   throw new RuleError(403, "NUC-01", `Só o PMO ou o Gerente/Responsável do projeto ${what}.`, [
     auth.role === "manager" ? "Ser Gerente ou Responsável do projeto" : "Perfil PMO ou Gestor",
   ]);
@@ -133,10 +159,15 @@ export async function projectAccess(tx: Tx, auth: AuthCtx, projectId: string): P
  */
 export async function assertResponsible(tx: Tx, auth: AuthCtx, projectId: string): Promise<ProjectAccess> {
   const a = await projectAccess(tx, auth, projectId);
-  if (auth.role === "pmo" || (auth.role !== "viewer" && a.manages)) return a;
+  if (pmoOn(auth, a) || (auth.role !== "viewer" && a.manages)) return a;
   throw new RuleError(403, "NUC-01", "Só o PMO ou o Responsável do projeto importa tarefas.", [
     "Ser Responsável do projeto",
   ]);
+}
+
+/** Poderes de PMO neste projeto: PMO/Proprietário que vê o projeto (GRP-01). */
+export function pmoOn(auth: AuthCtx, a: { visible: boolean }): boolean {
+  return isPmo(auth) && a.visible;
 }
 
 export function assertVisible(a: ProjectAccess): void {
@@ -210,6 +241,7 @@ export function createProject(db: Db, auth: AuthCtx, input: ProjectInput) {
           returning id`,
     );
     const id = r.rows[0]!.id;
+    await setLeadCompany(tx, auth, id, input.companyId);
     await tx.execute(
       sql`insert into project_member (project_id, person_id, role) values (${id}, ${responsible}, 'responsible')`,
     );
@@ -240,6 +272,7 @@ function createTraditional(db: Db, auth: AuthCtx, input: ProjectInput) {
           returning id`,
     );
     const id = r.rows[0]!.id;
+    await setLeadCompany(tx, auth, id, input.companyId);
     await addRequiredRoles(tx, id, input.sponsorPersonId!, manager!);
     await tx.execute(sql`insert into charter (project_id) values (${id})`);
     await ensureGates(tx, id);

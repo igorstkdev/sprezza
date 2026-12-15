@@ -11,6 +11,7 @@ import { DataGrid } from "../components/DataGrid";
 import { KpiCard } from "../components/KpiCard";
 import { SelectField } from "../components/TextField";
 import { StatusPill } from "../components/StatusPill";
+import { useCompanies } from "../lib/workspace";
 import { t } from "../i18n/pt-BR";
 
 const d = t.dashboard;
@@ -34,6 +35,7 @@ export function DashboardPage() {
   const base = useDashboard({});
   const portfolios = usePortfolios();
   const programs = usePrograms();
+  const companies = useCompanies();
 
   const set = (k: keyof DashboardFilter, v: string) =>
     setFilter((f) => {
@@ -60,6 +62,20 @@ export function DashboardPage() {
     <>
       <PageHeader title={d.title} subtitle={d.subtitle} />
       <div role="group" aria-label={d.filtersLabel} className="bg-surface border border-border rounded-lg px-5 py-4 flex flex-wrap items-end gap-4">
+        <SelectField
+          label={t.dashboardV3.project}
+          value={filter.projectId ?? ""}
+          onChange={(e) => set("projectId", e.target.value)}
+          options={[{ value: "", label: t.dashboardV3.allProjects }, ...(base.data?.projects ?? []).map((p) => ({ value: p.id, label: `${p.code} ${p.name}` }))]}
+        />
+        {(companies.data?.length ?? 0) > 0 && (
+          <SelectField
+            label={t.dashboardV3.company}
+            value={filter.companyId ?? ""}
+            onChange={(e) => set("companyId", e.target.value)}
+            options={opts((companies.data ?? []).map((c) => ({ value: c.id, label: c.name })))}
+          />
+        )}
         <SelectField
           label={d.fPortfolio}
           value={filter.portfolioId ?? ""}
@@ -105,6 +121,7 @@ export function DashboardPage() {
       {dash.isLoading && <p className="m-0 text-text-muted">{d.loading}</p>}
       {dash.data && (
         <>
+          <AttentionStrip data={dash.data} />
           <ScheduleSection rows={dash.data.schedule} adherence={new Map(dash.data.projects.map((p) => [p.id, p.adherence]))} />
           <CostSection cost={dash.data.cost} />
           <ThreatsSection rows={dash.data.threats} />
@@ -118,20 +135,67 @@ export function DashboardPage() {
 
 // ---------------------------------------------------------------- Quando termina?
 
-function DeviationPill({ days }: { days: number | null }) {
+/** Pill do desvio com uma barra proporcional ao maior atraso da lista: o olho acha o pior primeiro. */
+function DeviationPill({ days, max = 0 }: { days: number | null; max?: number }) {
   if (days === null) return <span className="text-text-muted">{d.noForecast}</span>;
   if (days <= 0) return <StatusPill tone="good">{d.onTime}</StatusPill>;
-  return <StatusPill tone={days <= 5 ? "warn" : "critical"}>{d.late(days)}</StatusPill>;
+  const tone = days <= 5 ? "warn" : "critical";
+  return (
+    <span className="flex items-center gap-2.5 min-w-[180px]">
+      <StatusPill tone={tone}>{d.late(days)}</StatusPill>
+      <span className="flex-1 h-1.5 rounded-full bg-surface-muted overflow-hidden" aria-hidden>
+        <span className={`block h-full rounded-full sz-grow origin-left ${tone === "warn" ? "bg-warn" : "bg-critical"}`} style={{ width: `${Math.max(8, (days / Math.max(max, 1)) * 100)}%` }} />
+      </span>
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- O que pede atenção (pedido do Igor, 14/12/2026)
+
+/** Quatro contagens dos números já calculados pelo servidor, cada uma leva à sua seção. */
+function AttentionStrip({ data }: { data: Dashboard }) {
+  const late = data.schedule.filter((r) => (r.deviationDays ?? 0) > 0).length;
+  const over = data.cost.projects.filter((r) =>
+    r.kind === "evm" ? r.eac !== null && r.bac !== null && r.eac > r.bac : r.budget !== null && r.actualCost !== null && r.actualCost > r.budget,
+  ).length;
+  const threats = data.threats.length;
+  const people = data.capacity.people.filter((p) => p.weeks.some((w) => w.overloaded)).length;
+  const items = [
+    { n: late, text: t.dashboardV3.late(late), href: "#sz-schedule", tone: "critical" },
+    { n: over, text: t.dashboardV3.overBudget(over), href: "#sz-cost", tone: "critical" },
+    { n: threats, text: t.dashboardV3.threats(threats), href: "#sz-threats", tone: "warn" },
+    { n: people, text: t.dashboardV3.overloaded(people), href: "#sz-capacity", tone: "warn" },
+  ].filter((x) => x.n > 0);
+  return (
+    <section aria-label={t.dashboardV3.focus} className="flex flex-col gap-3">
+      <h2 className="m-0 text-subtitle">{t.dashboardV3.focus}</h2>
+      {items.length === 0 ? (
+        <p className="m-0 px-4 py-3 rounded-lg bg-good-soft text-good font-medium">{t.dashboardV3.focusEmpty}</p>
+      ) : (
+        <ul className="m-0 p-0 list-none grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {items.map((x) => (
+            <li key={x.href}>
+              <a href={x.href} className="group flex items-center gap-3 h-full px-4 py-3 rounded-lg bg-surface border border-border no-underline text-text transition-[box-shadow,transform] duration-200 hover:shadow-lift hover:-translate-y-0.5">
+                <span className={`text-section-title num ${x.tone === "critical" ? "text-critical" : "text-warn"}`}>{x.n}</span>
+                <span className="text-label leading-snug">{x.text.replace(/^\d+\s/, "")}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 function ScheduleSection({ rows, adherence }: { rows: ScheduleRow[]; adherence: Map<string, number | null> }) {
+  const maxLate = Math.max(0, ...rows.map((r) => r.deviationDays ?? 0));
   const columns: ColumnDef<ScheduleRow, unknown>[] = [
     { header: d.colProject, cell: ({ row: { original: r } }) => <ProjectLink id={r.projectId} code={r.code} name={r.name} /> },
     { header: d.colType, cell: ({ row }) => d.types[row.original.type] ?? row.original.type },
     { header: d.colBasis, cell: ({ row }) => d.basis[row.original.basis] ?? row.original.basis },
     { header: d.colForecast, cell: ({ row }) => <span className="num">{row.original.forecastFinish ? fmtDate(row.original.forecastFinish) : "—"}</span> },
     { header: d.colReference, cell: ({ row }) => <span className="num">{row.original.referenceFinish ? fmtDate(row.original.referenceFinish) : "—"}</span> },
-    { header: d.colDeviation, cell: ({ row }) => <DeviationPill days={row.original.deviationDays} /> },
+    { header: d.colDeviation, cell: ({ row }) => <DeviationPill days={row.original.deviationDays} max={maxLate} /> },
     {
       header: d.colAdherence,
       cell: ({ row }) => {
@@ -141,7 +205,7 @@ function ScheduleSection({ rows, adherence }: { rows: ScheduleRow[]; adherence: 
     },
   ];
   return (
-    <section className={section} aria-label={d.scheduleTitle}>
+    <section id="sz-schedule" className={`${section} scroll-mt-24`} aria-label={d.scheduleTitle}>
       <h2 className={sectionTitle}>{d.scheduleTitle}</h2>
       <DataGrid data={rows} columns={columns} empty={d.scheduleEmpty} />
     </section>
@@ -153,6 +217,23 @@ function ScheduleSection({ rows, adherence }: { rows: ScheduleRow[]; adherence: 
 const money = (v: number | null) => (v === null ? "—" : fmtBRL(v));
 const range = (min: number | null, max: number | null) => (min === null || max === null ? "—" : `${fmtBRL(min)} – ${fmtBRL(max)}`);
 
+/** Valor previsto contra o orçamento: a marca é o BAC; passar dela fica vermelho. */
+function BudgetBar({ value, limit }: { value: number | null; limit: number | null }) {
+  if (value === null) return <span className="num">—</span>;
+  if (limit === null || limit <= 0) return <span className="num">{money(value)}</span>;
+  const ratio = value / limit;
+  const scale = Math.max(1.25, ratio);
+  return (
+    <span className="flex items-center gap-2.5 min-w-[200px]">
+      <span className="num">{money(value)}</span>
+      <span className="relative flex-1 h-1.5 rounded-full bg-surface-muted" aria-hidden>
+        <span className={`absolute inset-y-0 left-0 rounded-full sz-grow origin-left ${ratio > 1 ? "bg-critical" : "bg-good"}`} style={{ width: `${(ratio / scale) * 100}%` }} />
+        <span className="absolute -top-1 -bottom-1 w-0.5 rounded-full bg-text" style={{ left: `${(1 / scale) * 100}%` }} />
+      </span>
+    </span>
+  );
+}
+
 function CostSection({ cost }: { cost: Dashboard["cost"] }) {
   const tot = cost.totals;
   const columns: ColumnDef<CostRow, unknown>[] = [
@@ -161,7 +242,7 @@ function CostSection({ cost }: { cost: Dashboard["cost"] }) {
     { header: d.colBac, cell: ({ row }) => <span className="num">{row.original.kind === "evm" ? money(row.original.bac) : "—"}</span> },
     {
       header: d.colEac,
-      cell: ({ row }) => (row.original.kind === "evm" ? <span className="num">{money(row.original.eac)}</span> : <span className="text-text-muted">{d.noEac}</span>),
+      cell: ({ row }) => (row.original.kind === "evm" ? <BudgetBar value={row.original.eac} limit={row.original.bac} /> : <span className="text-text-muted">{d.noEac}</span>),
     },
     { header: d.colRange, cell: ({ row }) => <span className="num">{row.original.kind === "evm" ? range(row.original.eacMin, row.original.eacMax) : "—"}</span> },
     {
@@ -175,7 +256,7 @@ function CostSection({ cost }: { cost: Dashboard["cost"] }) {
     },
   ];
   return (
-    <section className={section} aria-label={d.costTitle}>
+    <section id="sz-cost" className={`${section} scroll-mt-24`} aria-label={d.costTitle}>
       <h2 className={sectionTitle}>{d.costTitle}</h2>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         <KpiCard label={d.kpiBac} value={fmtBRL(tot.bac)} />
@@ -216,7 +297,7 @@ function ThreatsSection({ rows }: { rows: ThreatRow[] }) {
     },
   ];
   return (
-    <section className={section} aria-label={d.threatsTitle}>
+    <section id="sz-threats" className={`${section} scroll-mt-24`} aria-label={d.threatsTitle}>
       <h2 className={sectionTitle}>{d.threatsTitle}</h2>
       <DataGrid data={rows} columns={columns} empty={d.threatsEmpty} />
     </section>
@@ -252,7 +333,7 @@ function CapacityCellView({ cell }: { cell: CapacityCell }) {
 
 function CapacitySection({ capacity }: { capacity: Dashboard["capacity"] }) {
   return (
-    <section className={section} aria-label={d.capacityTitle}>
+    <section id="sz-capacity" className={`${section} scroll-mt-24`} aria-label={d.capacityTitle}>
       <h2 className={sectionTitle}>{d.capacityTitle}</h2>
       <ul className="m-0 p-0 list-none flex flex-wrap gap-x-5 gap-y-1 text-caption text-text-muted">
         <li className="flex items-center gap-1.5">

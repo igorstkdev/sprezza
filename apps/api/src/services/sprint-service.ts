@@ -695,3 +695,99 @@ export async function burndownSeries(
 }
 
 export type { BacklogItemDto };
+
+// ---------------------------------------------------------------- relatório da sprint (pedido do Igor, 14/12/2026)
+
+export interface SprintReportDto {
+  sprintId: string;
+  number: number;
+  goal: string | null;
+  state: SprintState;
+  startDate: string;
+  endDate: string;
+  closedAt: string | null;
+  unit: "items" | "points" | "hours";
+  /** Compromisso da Planning (itens que entraram antes do início). */
+  committed: { items: number; value: number };
+  /** Incluídos na renegociação com o PO (SCR-08). */
+  added: { items: number; value: number };
+  done: { items: number; value: number };
+  returned: { items: number; value: number };
+  /** Feito do compromisso ÷ compromisso, de 0 a 1 (null sem compromisso). */
+  commitmentRate: number | null;
+  /** Velocity desta sprint e média das até 3 encerradas antes dela (null sem estimativa ou sem histórico). */
+  velocity: number | null;
+  previousAverage: number | null;
+  burndown: { total: number; days: { date: string; ideal: number; remaining: number | null }[] };
+  dailies: number;
+  impediments: { opened: number; resolved: number };
+  retroActions: { open: number; done: number };
+  review: { feedback: string | null; backlogAdjustments: string | null } | null;
+  retro: { wentWell: string | null; toImprove: string | null } | null;
+}
+
+/**
+ * Como a sprint performou: tudo calculado dos registros (indicador nunca é digitado).
+ * Serve para a sprint em andamento e para as encerradas.
+ */
+export function sprintReport(db: Db, auth: AuthCtx, ref: ScopeRef, id: string): Promise<SprintReportDto> {
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const a = await scrumAccess(tx, auth, ref);
+    const sp = await loadSprint(tx, a, id);
+    const unit = a.practices.estimation === "none" ? "items" : a.practices.estimation;
+    const items = await tx.execute<{ mid: boolean; outcome: string | null; status: string; estimate: number | null } & Record<string, unknown>>(
+      sql`select si.added_mid_sprint as mid, si.outcome::text as outcome, b.status::text as status, b.estimate::float8 as estimate
+          from sprint_item si join backlog_item b on b.id = si.backlog_item_id
+          where si.sprint_id = ${id} and si.archived_at is null`,
+    );
+    const w = (x: { estimate: number | null }) => (unit === "items" ? 1 : x.estimate ?? 0);
+    const sum = (rows: typeof items.rows) => ({ items: rows.length, value: rows.reduce((s, x) => s + w(x), 0) });
+    const isDone = (x: { outcome: string | null; status: string }) => x.outcome === "done" || (x.outcome === null && x.status === "done");
+    const planned = items.rows.filter((x) => !x.mid);
+    const committed = sum(planned);
+    const doneRows = items.rows.filter(isDone);
+    const donePlanned = sum(planned.filter(isDone));
+    const prev = await tx.execute<{ v: number } & Record<string, unknown>>(
+      sql`select coalesce((select sum(b.estimate) from sprint_item si join backlog_item b on b.id = si.backlog_item_id
+                            where si.sprint_id = s.id and si.archived_at is null and si.outcome = 'done'), 0)::float8 as v
+          from sprint s where s.agile_scope_id = ${a.scopeId} and s.state = 'closed' and s.archived_at is null and s.number < ${sp.number}
+          order by s.number desc limit 3`,
+    );
+    const counts = await tx.execute<{ dailies: number; opened: number; resolved: number; ra_open: number; ra_done: number } & Record<string, unknown>>(
+      sql`select (select count(*)::int from sprint_event where sprint_id = ${id} and kind = 'daily' and archived_at is null) as dailies,
+                 (select count(*)::int from issue where sprint_id = ${id} and kind = 'impediment' and archived_at is null) as opened,
+                 (select count(*)::int from issue where sprint_id = ${id} and kind = 'impediment' and archived_at is null and status <> 'open') as resolved,
+                 (select count(*)::int from retro_action where sprint_id = ${id} and archived_at is null and status = 'open') as ra_open,
+                 (select count(*)::int from retro_action where sprint_id = ${id} and archived_at is null and status = 'done') as ra_done`,
+    );
+    const c = counts.rows[0]!;
+    const review = await eventData(tx, id, "review");
+    const retro = await eventData(tx, id, "retro");
+    const today = await orgToday(tx);
+    const bd = await burndownSeries(tx, { id, startDate: sp.startDate, endDate: sp.endDate }, unit, today);
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+    return {
+      sprintId: id,
+      number: sp.number,
+      goal: sp.goal,
+      state: sp.state,
+      startDate: sp.startDate,
+      endDate: sp.endDate,
+      closedAt: sp.closedAt,
+      unit,
+      committed,
+      added: sum(items.rows.filter((x) => x.mid)),
+      done: sum(doneRows),
+      returned: sum(items.rows.filter((x) => x.outcome === "returned")),
+      commitmentRate: committed.value > 0 ? donePlanned.value / committed.value : null,
+      velocity: unit === "items" ? null : doneRows.reduce((s, x) => s + w(x), 0),
+      previousAverage: unit === "items" || !prev.rows.length ? null : prev.rows.reduce((s, x) => s + x.v, 0) / prev.rows.length,
+      burndown: bd,
+      dailies: c.dailies,
+      impediments: { opened: c.opened, resolved: c.resolved },
+      retroActions: { open: c.ra_open, done: c.ra_done },
+      review: review ? { feedback: str(review.feedback), backlogAdjustments: str(review.backlogAdjustments) } : null,
+      retro: retro ? { wentWell: str(retro.wentWell), toImprove: str(retro.toImprove) } : null,
+    };
+  });
+}

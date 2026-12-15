@@ -19,7 +19,7 @@ Software de gestão de projetos para PMOs de médias empresas, com foco em **gov
 3. **Correção de registro** (só PMO) altera dados, nunca estado. Motivo obrigatório ≥ 15 caracteres. Auditada.
 4. **Indicador nunca é digitado.** Avanço, custo, CPM, EVM e saúde são calculados no servidor.
 5. **Toda regra mora no servidor.** O front-end só exibe e coleta. Permissão checada em toda escrita.
-6. **Toda regra tem código e teste.** Códigos: `NUC`, `COR`, `USR`, `SCR`, `TRD`, `HIB`, `SIM`, `FER`, `AUT`, `OPS`, `INS`. O nome do teste começa pelo código: `test("SCR-12 Retro não abre sem Review", ...)`.
+6. **Toda regra tem código e teste.** Códigos: `NUC`, `COR`, `USR`, `SCR`, `TRD`, `HIB`, `SIM`, `FER`, `AUT`, `OPS`, `INS`, `GRP` (empresas do grupo), `CFG` (configuração do ambiente). O nome do teste começa pelo código: `test("SCR-12 Retro não abre sem Review", ...)`.
 7. **Recusa explica o que falta.** Erro de regra retorna `{ code: "SCR-12", message, missing: string[] }` e a UI mostra o `BlockedPanel`.
 
 ## Stack
@@ -61,7 +61,9 @@ Rodar no PowerShell (no Git Bash o `pnpm.cmd` não é encontrado). Docker Deskto
 - Fontes Geist (texto e títulos, até 700) e Geist Mono (números). Proibido Inter, Roboto, Arial.
 - Projetos aparecem como painéis (`ProjectPanel`) com a barra em pílula da logo como linha do tempo; telas de detalhe têm `BackButton`.
 - Sem gradientes decorativos, emoji, cartão com borda colorida lateral. Sombra só `shadow-float` (flutuantes) e `shadow-lift` (painel sob o ponteiro).
-- Temas claro, escuro e sistema (seletor por ícones). Densidade Compacta padrão nas telas de trabalho.
+- Temas claro, escuro e sistema (menu suspenso no cabeçalho). Densidade Compacta padrão nas telas de trabalho.
+- Perfil global `owner` (Proprietário) tem tudo: no servidor use `isPmo`/`isAdmin`/`pmoOn` (`lib/auth-context.ts`, `project-service.ts`), nunca `role === "pmo"`. PMO de empresa (`companyScope`) só exerce poder de PMO nos projetos que vê.
+- Telas de administração do ambiente são abas de `SettingsShell` (Configurações); dentro dela o `PageHeader` vira h2.
 - Movimento: 150 ms (hover), 200 ms (estado), 250 ms (painel/modal), curva `cubic-bezier(0.2,0,0,1)`; respeitar `prefers-reduced-motion`.
 - Usar a skill `frontend-design` em trabalho de interface; os tokens acima vencem qualquer sugestão dela.
 

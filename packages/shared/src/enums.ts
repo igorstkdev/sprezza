@@ -1,7 +1,8 @@
 // Enums do núcleo (docs/spec/13-modelo-de-dados.md, seção Núcleo).
 // Os mesmos valores viram enums do PostgreSQL no schema Drizzle.
 
-export const GLOBAL_ROLES = ["admin", "pmo", "manager", "contributor", "viewer"] as const;
+/** "owner" (Proprietário): pedido do Igor (14/12/2026), soma Administrador, PMO e Gestor. */
+export const GLOBAL_ROLES = ["owner", "admin", "pmo", "manager", "contributor", "viewer"] as const;
 export type GlobalRole = (typeof GLOBAL_ROLES)[number];
 
 export const THEMES = ["light", "dark", "system"] as const;
@@ -71,6 +72,7 @@ export type ProjectRole = (typeof PROJECT_ROLES)[number];
 
 /** Nomes dos perfis globais como aparecem para o usuário. */
 export const GLOBAL_ROLE_LABELS: Record<GlobalRole, string> = {
+  owner: "Proprietário",
   admin: "Administrador",
   pmo: "PMO",
   manager: "Gestor",

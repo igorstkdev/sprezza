@@ -20,7 +20,7 @@
 import { sql } from "drizzle-orm";
 import type { PromoteInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { rankAfter } from "../lib/rank.js";
 import { countWorkdays } from "../lib/workdays.js";
@@ -44,7 +44,7 @@ export async function promoteToTraditional(db: Db, auth: AuthCtx, projectId: str
   await withTx(db, dbCtx(auth), async (tx) => {
     const a = await projectAccess(tx, auth, projectId);
     assertVisible(a);
-    if (!(auth.role === "pmo" || (auth.role !== "viewer" && a.manages))) {
+    if (!(isPmo(auth) || (auth.role !== "viewer" && a.manages))) {
       throw new RuleError(403, "NUC-01", "Só o PMO ou o Responsável do projeto promove para Tradicional.", [
         "Ser Responsável do projeto",
       ]);

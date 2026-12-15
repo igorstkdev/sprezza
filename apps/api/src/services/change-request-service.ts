@@ -28,7 +28,7 @@
 import { sql } from "drizzle-orm";
 import { PROJECT_PHASE_LABELS, type ChangeRequestInput, type ChangeRequestUpdate, type CrOperation, type CrStatus } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { recordChangeRequestDecision } from "./decision-service.js";
 import { applyExecutionMode, evaluateSprintsBeyondPackage } from "./hybrid-service.js";
@@ -300,7 +300,7 @@ async function computeImpact(tx: Tx, projectId: string, ops: readonly CrOperatio
 async function crAccess(tx: Tx, auth: AuthCtx, projectId: string, write: boolean): Promise<TradAccess> {
   const a = await tradReadable(tx, auth, projectId, write);
   if (!write) return a;
-  if (auth.role === "viewer" || !(auth.role === "pmo" || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
+  if (auth.role === "viewer" || !(isPmo(auth) || a.isManager || (await isProjectMember(tx, projectId, auth.personId)))) {
     throw new RuleError(403, "NUC-01", "Só o PMO e os membros do projeto propõem change requests.", ["Ser membro do projeto"]);
   }
   await lockSchedule(tx, projectId);

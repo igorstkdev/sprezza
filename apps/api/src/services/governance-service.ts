@@ -7,7 +7,7 @@
 // leitura (ajustes só por correção de registro do PMO).
 import { sql } from "drizzle-orm";
 import type { Tx } from "../db/client.js";
-import type { AuthCtx } from "../lib/auth-context.js";
+import { isPmo, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { assertVisible, projectAccess, type ProjectAccess } from "./project-service.js";
 
@@ -27,7 +27,7 @@ export async function governanceReadable(tx: Tx, auth: AuthCtx, projectId: strin
 }
 
 export function canEditGovernance(auth: AuthCtx, a: ProjectAccess): boolean {
-  return auth.role !== "viewer" && (auth.role === "pmo" || a.manages || a.member);
+  return auth.role !== "viewer" && (isPmo(auth) || a.manages || a.member);
 }
 
 export function assertGovernanceOpen(a: ProjectAccess): void {

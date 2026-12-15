@@ -17,6 +17,21 @@ export async function runMigrations(ownerUrl: string, appUrl: string) {
   const pool = new pg.Pool({ connectionString: ownerUrl, max: 1 });
   try {
     await migrate(drizzle(pool), { migrationsFolder });
+    // USR-08 (pedido do Igor, 14/12/2026): fora da migração porque o valor novo do enum
+    // só pode ser usado depois de confirmado. Uma vez por organização: o Administrador
+    // ativo mais antigo (o criado pelo instalador) passa a Proprietário.
+    await pool.query(`
+      with orgs as (
+        update organization o set settings = o.settings || '{"ownerBootstrap": true}'::jsonb
+        where not (o.settings ? 'ownerBootstrap') returning o.id
+      )
+      update app_user u set global_role = 'owner'
+      where u.id in (
+        select distinct on (a.org_id) a.id from app_user a join orgs on orgs.id = a.org_id
+        where a.global_role = 'admin' and a.active and a.archived_at is null
+          and not exists (select 1 from app_user o where o.org_id = a.org_id and o.global_role = 'owner')
+        order by a.org_id, a.created_at, a.id
+      )`);
     const appPassword = decodeURIComponent(new URL(appUrl).password);
     const client = await pool.connect();
     try {

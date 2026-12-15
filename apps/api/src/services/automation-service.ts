@@ -23,11 +23,11 @@ import {
   type ProjectType,
 } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
 import { notify, pmoUsers, projectManagers, projectRolePersons } from "./notification-service.js";
-import { getProject } from "./project-service.js";
+import { getProject, projectAccess } from "./project-service.js";
 import { createTask as createSimpleTask, updateTask as updateSimpleTask } from "./task-service.js";
 import { createScheduleTask, updateScheduleTask } from "./schedule-service.js";
 import { createItem } from "./backlog-service.js";
@@ -53,7 +53,7 @@ async function loadProject(tx: Tx, projectId: string): Promise<ProjectRow> {
 /** PMO, ou Gestor que é Gerente/Responsável/PO do projeto. */
 async function assertManagesAutomations(tx: Tx, auth: AuthCtx, projectId: string): Promise<ProjectRow> {
   const p = await loadProject(tx, projectId);
-  if (auth.role === "pmo") return p;
+  if (isPmo(auth) && (await projectAccess(tx, auth, projectId)).visible) return p;
   if (auth.role === "manager") {
     const r = await tx.execute(
       sql`select 1 from project_member where project_id = ${projectId} and person_id = ${auth.personId}
@@ -312,12 +312,12 @@ async function recordRun(
 async function creatorAuth(db: Db, orgId: string, userId: string | null): Promise<AuthCtx | null> {
   if (!userId) return null;
   return withTx(db, { orgId }, async (tx) => {
-    const r = await tx.execute<{ id: string; person_id: string; role: GlobalRole } & Record<string, unknown>>(
-      sql`select id, person_id, global_role::text as role from app_user where id = ${userId} and active and archived_at is null`,
+    const r = await tx.execute<{ id: string; person_id: string; role: GlobalRole; company_scope_id: string | null } & Record<string, unknown>>(
+      sql`select id, person_id, global_role::text as role, company_scope_id from app_user where id = ${userId} and active and archived_at is null`,
     );
     const u = r.rows[0];
     return u
-      ? { sessionId: "", userId: u.id, orgId, personId: u.person_id, role: u.role, mustChangePassword: false, ip: null }
+      ? { sessionId: "", userId: u.id, orgId, personId: u.person_id, role: u.role, companyScope: u.role === "pmo" ? u.company_scope_id : null, mustChangePassword: false, ip: null }
       : null;
   });
 }

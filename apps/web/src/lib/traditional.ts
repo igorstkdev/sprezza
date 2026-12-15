@@ -1,4 +1,5 @@
 // Tipos e consultas do projeto Tradicional. Nenhuma regra aqui: o servidor decide; a tela exibe e coleta.
+import { isPmoRole } from "@sprezza/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrStatus, ExpenseCategory, ProjectPhase, RaciLetter, WbsKind } from "@sprezza/shared";
 import { api } from "./api";
@@ -354,7 +355,7 @@ export function useCanEditPlan(projectId: string): boolean {
   const project = useTradProject(projectId);
   const u = session?.user;
   if (!u || !project.data) return false;
-  return u.globalRole === "pmo" || project.data.managerPersonId === u.personId;
+  return isPmoRole(u.globalRole) || project.data.managerPersonId === u.personId;
 }
 
 /** Invalida tudo o que depende do estado do projeto Tradicional. */

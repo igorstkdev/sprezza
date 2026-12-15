@@ -15,12 +15,13 @@ import { PlanningView } from "./SprintPlanning";
 import { ActiveView } from "./SprintRun";
 import { RetroView, ReviewView, SummaryView } from "./SprintClose";
 import { cardCls, type SprintViewProps } from "./sprint-shared";
+import { SprintReportPanel, VelocityTrend } from "./SprintReport";
 
 const STEPS = ["planning", "active", "review", "retro", "closed"] as const;
 const STEP_INDEX = { planning: 0, active: 1, review: 2, retro: 3, closed: 4 } as const;
 
 /** Aba Sprint: seletor, eventos em sequência e a visão do estado em que a sprint está. */
-export function SprintTab({ projectId, overview, goImpediments }: { projectId: string; overview: ScrumOverview; goImpediments: () => void }) {
+export function SprintTab({ projectId, overview, goImpediments, projectActive = true }: { projectId: string; overview: ScrumOverview; goImpediments: () => void; projectActive?: boolean }) {
   const sprints = useSprints(projectId);
   const act = useScrumAction(projectId);
   const toast = useToast();
@@ -58,7 +59,7 @@ export function SprintTab({ projectId, overview, goImpediments }: { projectId: s
               options={(sprints.data ?? []).map((s) => ({ value: s.id, label: t.scrum.sprintOption(s.number, SPRINT_STATE_LABELS[s.state]) }))}
             />
           )}
-          {!overview.openSprint && (
+          {!overview.openSprint && projectActive && (
             <Button variant="primary" disabled={act.busy} onClick={() => void openPlanning()}>
               {t.scrum.openPlanning}
             </Button>
@@ -109,6 +110,9 @@ export function SprintTab({ projectId, overview, goImpediments }: { projectId: s
           {sp.state === "active" && <ActiveView {...props} />}
           {sp.state === "review" && <ReviewView {...props} />}
           {sp.state === "retro" && <RetroView {...props} />}
+          {/* Pedido do Igor (14/12/2026): o resultado continua visível depois de encerrada. */}
+          {(sp.state === "closed" || sp.state === "review" || sp.state === "retro") && <SprintReportPanel projectId={projectId} sprintId={sp.id} />}
+          {sp.state === "closed" && <VelocityTrend projectId={projectId} selected={sp.id} />}
           {(sp.state === "closed" || sp.state === "cancelled") && <SummaryView {...props} />}
         </>
       )}

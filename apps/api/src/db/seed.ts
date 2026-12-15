@@ -29,7 +29,8 @@ export async function createOrg(pool: pg.Pool, name: string, opts: { id?: string
     await c.query("BEGIN");
     // Fatia 12: na instalação a org nasce com o id da licença (o fornecedor já assinou).
     const { rows } = await c.query<{ id: string }>(
-      "insert into organization (id, name) values (coalesce($2::uuid, uuid_generate_v7()), $1) returning id",
+      // USR-08: a org nova já nasce marcada; só as que existiam antes do Proprietário são promovidas (migrate.ts).
+      `insert into organization (id, name, settings) values (coalesce($2::uuid, uuid_generate_v7()), $1, '{"ownerBootstrap": true}'::jsonb) returning id`,
       [name, opts.id ?? null],
     );
     const id = rows[0]!.id;

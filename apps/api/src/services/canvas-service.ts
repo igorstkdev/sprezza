@@ -13,7 +13,7 @@
 import { sql } from "drizzle-orm";
 import type { CanvasBlocks } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { canEditGovernance, assertGovernanceOpen, governanceReadable } from "./governance-service.js";
@@ -123,7 +123,7 @@ async function canvasCtx(tx: Tx, auth: AuthCtx, projectId: string, lock = false)
     ]);
   }
   const tr = await tradReadable(tx, auth, projectId);
-  const role = auth.role === "pmo" || (auth.role !== "viewer" && tr.isManager);
+  const role = isPmo(auth) || (auth.role !== "viewer" && tr.isManager);
   const c = await tx.execute<{ approved_at: string | null } & Record<string, unknown>>(
     sql`select to_json(approved_at) #>> '{}' as approved_at from charter where project_id = ${projectId}`,
   );
@@ -178,7 +178,7 @@ export function generateCharter(db: Db, auth: AuthCtx, projectId: string): Promi
     const ctx = await canvasCtx(tx, auth, projectId);
     if (!ctx.canGenerateCharter) {
       const tr = await tradReadable(tx, auth, projectId);
-      if (!(auth.role === "pmo" || (auth.role !== "viewer" && tr.isManager))) {
+      if (!(isPmo(auth) || (auth.role !== "viewer" && tr.isManager))) {
         throw new RuleError(403, "NUC-01", "Só o PMO ou o Gerente do projeto geram o TAP.", ["Ser o Gerente do projeto"]);
       }
       const c = await tx.execute<{ approved_at: string | null } & Record<string, unknown>>(

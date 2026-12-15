@@ -161,6 +161,22 @@ export const holiday = pgTable(
   (t) => [unique("holiday_org_date_uq").on(t.orgId, t.date)],
 );
 
+/**
+ * Empresa do grupo (pedido do Igor, 14/12/2026; GRP-01 a 05). Uma instalação é o
+ * grupo; pessoas, projetos e quadros podem pertencer a uma empresa dele.
+ */
+export const company = pgTable(
+  "company",
+  {
+    ...standard(),
+    name: text("name").notNull(),
+    shortName: text("short_name").notNull(),
+    /** CFG-02: data URL (PNG, JPG, WEBP ou SVG até 512 KB). */
+    logo: text("logo"),
+  },
+  (t) => [unique("company_org_short_uq").on(t.orgId, t.shortName)],
+);
+
 export const person = pgTable(
   "person",
   {
@@ -169,6 +185,10 @@ export const person = pgTable(
     email: text("email").notNull(),
     jobTitle: text("job_title"),
     department: text("department"),
+    /** USR-09: telefone editado pelo próprio usuário (ou por quem mantém Pessoas). */
+    phone: text("phone"),
+    /** Empresa do grupo a que a pessoa pertence (null = do grupo). */
+    companyId: uuid("company_id").references(() => company.id),
     hoursPerWeek: numeric("hours_per_week", { precision: 5, scale: 2 }).notNull().default("40"),
     active: boolean("active").notNull().default(true),
   },
@@ -191,6 +211,12 @@ export const appUser = pgTable("app_user", {
   active: boolean("active").notNull().default(true),
   theme: themeEnum("theme").notNull().default("system"),
   density: densityEnum("density").notNull().default("compact"),
+  /** GRP-01: abrangência do PMO (null = o grupo inteiro). */
+  companyScopeId: uuid("company_scope_id").references(() => company.id),
+  /** USR-09: foto (data URL, PNG/JPG/WEBP até 256 KB), apresentação e página inicial. */
+  avatar: text("avatar"),
+  bio: text("bio"),
+  homePage: text("home_page"),
 });
 
 /** Sessão de login. Não é tabela de negócio: sem auditoria funcional. */
@@ -315,6 +341,8 @@ export const project = pgTable(
     promotedFromSimpleAt: tstz("promoted_from_simple_at"),
     /** Fatia 5a: dia em que o Tradicional entrou na Execução (base das semanas do snapshot de EVM). */
     executionStartedOn: date("execution_started_on"),
+    /** GRP-02: empresa líder do projeto (null = do grupo). */
+    companyId: uuid("company_id").references(() => company.id),
   },
   (t) => [
     unique("project_org_code_uq").on(t.orgId, t.code),
@@ -1517,6 +1545,8 @@ export const opsBoard = pgTable("ops_board", {
   wipEnforced: boolean("wip_enforced").notNull().default(false),
   /** Pedido do Igor (14/12/2026): quadro vinculado a um projeto ou independente (OPS-08). */
   projectId: uuid("project_id").references(() => project.id),
+  /** GRP-01/03: empresa do quadro (null = do grupo). */
+  companyId: uuid("company_id").references(() => company.id),
 }, (t) => [index("ops_board_project_idx").on(t.projectId)]);
 
 /** Papel no quadro (OPS-07). Decisão do Igor (10/12/2026): tabela nova, fora da spec 13. */
@@ -1615,3 +1645,18 @@ export const license = pgTable("license", {
   signature: text("signature").notNull(),
   ...audited(),
 });
+
+/** Empresas participantes de um projeto compartilhado (GRP-02). A líder fica em project.company_id. */
+export const projectCompany = pgTable(
+  "project_company",
+  {
+    ...standard(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => project.id),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => company.id),
+  },
+  (t) => [uniqueIndex("project_company_uq").on(t.projectId, t.companyId).where(sql`archived_at is null`)],
+);

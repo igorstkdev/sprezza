@@ -50,10 +50,26 @@ export const CAPABILITIES = {
   manageSmtp: ["admin"],
   /** Fatia 11: Quadro Operacional. PMO e Gestor criam quadros (decisão do Igor, 10/12/2026). */
   createOpsBoard: ["pmo", "manager"],
+  /** CFG-01: configuração do ambiente (modo, nome e logo). */
+  manageSettings: ["admin"],
+  /** GRP-02: cadastro de empresas do grupo (o PMO de empresa é recusado no serviço). */
+  manageCompanies: ["pmo"],
 } as const satisfies Record<string, readonly GlobalRole[]>;
 
 export type Capability = keyof typeof CAPABILITIES;
 
+/** Pedido do Igor (14/12/2026): o Proprietário tem todas as capacidades (USR-08). */
 export function can(role: GlobalRole, capability: Capability): boolean {
+  if (role === "owner") return true;
   return (CAPABILITIES[capability] as readonly GlobalRole[]).includes(role);
+}
+
+/** PMO ou Proprietário: quem tem os poderes de PMO nos projetos que vê. */
+export function isPmoRole(role: GlobalRole): boolean {
+  return role === "pmo" || role === "owner";
+}
+
+/** Administrador ou Proprietário: quem tem os poderes técnicos (USR-01 conta os dois). */
+export function isAdminRole(role: GlobalRole): boolean {
+  return role === "admin" || role === "owner";
 }

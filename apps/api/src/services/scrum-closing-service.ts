@@ -9,7 +9,7 @@
 import { sql } from "drizzle-orm";
 import { PROJECT_CANCEL_REASON_MIN } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { evaluateOverload } from "./allocation-service.js";
 import { insertedSummary, type ProjectSummary } from "./project-service.js";
@@ -28,7 +28,7 @@ async function closingAccess(tx: Tx, auth: AuthCtx, projectId: string, what: str
   if (auth.role === "viewer") {
     throw new RuleError(403, "NUC-01", "O perfil Leitor só consulta.", ["Perfil que trabalha no projeto"]);
   }
-  if (auth.role !== "pmo" && !a.roles.has("po")) {
+  if (!isPmo(auth) && !a.roles.has("po")) {
     throw new RuleError(403, "NUC-01", `Só o Product Owner ou o PMO ${what} o projeto.`, ["Ser Product Owner do projeto ou PMO"]);
   }
   const st = await tx.execute<{ status: string } & Record<string, unknown>>(

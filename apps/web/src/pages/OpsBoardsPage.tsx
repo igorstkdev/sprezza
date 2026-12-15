@@ -1,5 +1,6 @@
 // Fatia 11: lista dos Quadros Operacionais (§6.2). PMO vê todos; os demais, os
 // quadros em que são membros. O servidor decide; a tela só esconde o botão.
+import { isPmoRole } from "@sprezza/shared";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { FolderKanban, Kanban, Plus } from "lucide-react";
@@ -16,6 +17,7 @@ import { Dialog } from "../components/Dialog";
 import { StatusPill } from "../components/StatusPill";
 import { SelectField, TextField } from "../components/TextField";
 import { useToast } from "../components/Toast";
+import { useCompanies } from "../lib/workspace";
 import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
 import type { Project } from "./ProjectsPage";
@@ -142,8 +144,12 @@ export function OpsBoardsPage() {
 }
 
 function NewBoardDialog({ projectId: preset, onClose, onCreated }: { projectId: string | null; onClose: () => void; onCreated: (id: string) => void }) {
-  const { session } = useSession();
-  const askOwner = session?.user.globalRole === "pmo";
+  const { session, can } = useSession();
+  const askOwner = isPmoRole(session?.user.globalRole ?? "viewer");
+  // GRP-03: o PMO do grupo escolhe a empresa do quadro; os demais criam na sua.
+  const companies = useCompanies();
+  const chooseCompany = can("manageCompanies") && (companies.data?.length ?? 0) > 0;
+  const [companyId, setCompanyId] = useState("");
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), enabled: askOwner, retry: false });
   const toast = useToast();
   const [name, setName] = useState("");
@@ -165,6 +171,7 @@ function NewBoardDialog({ projectId: preset, onClose, onCreated }: { projectId: 
         wipEnforced: wip,
         ...(projectId ? { projectId } : {}),
         ...(ownerId ? { ownerPersonId: ownerId } : {}),
+        ...(companyId ? { companyId } : {}),
       });
       toast(o.created);
       onCreated(b.id);
@@ -186,6 +193,10 @@ function NewBoardDialog({ projectId: preset, onClose, onCreated }: { projectId: 
             required
             options={[{ value: "", label: o.chooseOwner }, ...(persons.data ?? []).map((p) => ({ value: p.id, label: p.name }))]}
           />
+        )}
+        {chooseCompany && (
+          <SelectField label={t.companies.company} value={companyId} onChange={(e) => setCompanyId(e.target.value)}
+            options={[{ value: "", label: t.companies.group }, ...(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
         )}
         <ProjectLinkField projects={projects.data ?? []} value={projectId} onChange={setProjectId} />
         <label className="flex items-start gap-2.5 cursor-pointer">

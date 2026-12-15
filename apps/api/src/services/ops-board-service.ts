@@ -6,7 +6,7 @@
 //   - o PMO vê todos os quadros; os demais, os quadros em que são membros;
 //   - a política com WIP ligado vale para todos os quadros (OPS-02);
 //   - o quadro fica fora dos indicadores de projeto (OPS-06).
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   OPS_BOARD_ROLE_LABELS,
   OPS_DEFAULT_COLUMNS,
@@ -18,9 +18,10 @@ import {
   type OpsMemberInput,
 } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isGroupPmo, isPmo, assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound, RuleError } from "../lib/errors.js";
-import { assertActivePerson, assertVisible, projectAccess } from "./project-service.js";
+import { assertActivePerson, assertVisible, ofCompany, projectAccess } from "./project-service.js";
+import { leadCompanyFor } from "./company-service.js";
 
 type Row = Record<string, unknown>;
 
@@ -32,21 +33,30 @@ export interface BoardAccess {
 }
 
 /** Papel efetivo no quadro. Quadro invisível ou arquivado = 404 (como USR-05). */
+/** O PMO vê o quadro: o do grupo, todos; o de empresa, os da empresa dele ou de projeto dela (GRP-01). */
+function pmoSeesBoard(auth: AuthCtx): SQL {
+  if (!isPmo(auth)) return sql`false`;
+  if (isGroupPmo(auth)) return sql`true`;
+  return sql`(b.company_id = ${auth.companyScope!} or exists (select 1 from project p
+      where p.id = b.project_id and ${ofCompany(auth.companyScope!)}))`;
+}
+
 export async function boardAccess(tx: Tx, auth: AuthCtx, boardId: string): Promise<BoardAccess> {
-  const r = await tx.execute<{ id: string; role: OpsBoardRole | null } & Row>(
+  const r = await tx.execute<{ id: string; role: OpsBoardRole | null; pmo: boolean } & Row>(
     sql`select b.id,
                (select m.role from ops_board_member m
-                 where m.board_id = b.id and m.person_id = ${auth.personId} and m.archived_at is null) as role
+                 where m.board_id = b.id and m.person_id = ${auth.personId} and m.archived_at is null) as role,
+               ${pmoSeesBoard(auth)} as pmo
         from ops_board b where b.id = ${boardId} and b.archived_at is null`,
   );
   const row = r.rows[0];
-  const isPmo = auth.role === "pmo";
-  if (!row || (!isPmo && !row.role)) throw notFound("Quadro");
+  const pmoSees = !!row?.pmo;
+  if (!row || (!pmoSees && !row.role)) throw notFound("Quadro");
   const writer = auth.role !== "viewer";
   return {
     boardId: row.id,
     role: row.role,
-    canConfigure: isPmo || (row.role === "owner" && writer),
+    canConfigure: pmoSees || (row.role === "owner" && writer),
     canWork: writer && (row.role === "owner" || row.role === "member"),
   };
 }
@@ -119,7 +129,7 @@ export function listBoards(db: Db, auth: AuthCtx, filter: { projectId?: string }
           from ops_board b
           left join ops_board_member m on m.board_id = b.id and m.person_id = ${auth.personId} and m.archived_at is null
           left join project p on p.id = b.project_id and p.archived_at is null
-          where b.archived_at is null and (${auth.role === "pmo"} or m.id is not null)
+          where b.archived_at is null and (${pmoSeesBoard(auth)} or m.id is not null)
             and (${filter.projectId ?? null}::uuid is null or b.project_id = ${filter.projectId ?? null}::uuid)
           order by b.name`,
     );
@@ -143,9 +153,10 @@ export function createBoard(db: Db, auth: AuthCtx, input: OpsBoardInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertActivePerson(tx, owner, "Responsável do quadro");
     if (input.projectId) await assertLinkableProject(tx, auth, input.projectId);
+    const company = await leadCompanyFor(tx, auth, input.companyId);
     const r = await tx.execute<{ id: string } & Row>(
-      sql`insert into ops_board (name, department, wip_enforced, project_id)
-          values (${input.name}, ${input.department ?? null}, ${input.wipEnforced}, ${input.projectId ?? null}) returning id`,
+      sql`insert into ops_board (name, department, wip_enforced, project_id, company_id)
+          values (${input.name}, ${input.department ?? null}, ${input.wipEnforced}, ${input.projectId ?? null}, ${company}) returning id`,
     );
     const id = r.rows[0]!.id;
     await tx.execute(sql`insert into ops_board_member (board_id, person_id, role) values (${id}, ${owner}, 'owner')`);

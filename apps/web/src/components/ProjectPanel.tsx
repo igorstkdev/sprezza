@@ -6,6 +6,7 @@ import { CalendarRange, UserRound } from "lucide-react";
 import { fmtDate, todayIso } from "../lib/format";
 import { t } from "../i18n/pt-BR";
 import { asKind, kindStyle, TypeChip } from "./brand";
+import { CompanyChip } from "./CompanyChips";
 import { HealthPill, type Project } from "../pages/ProjectsPage";
 
 const u = t.ui.projects;
@@ -67,7 +68,11 @@ export function ProjectPanel({ project: p }: { project: Project }) {
       className={`group relative flex flex-col gap-4 h-full bg-surface border border-border rounded-lg p-5 text-text no-underline transition-[border-color,box-shadow,transform] duration-200 ease-standard hover:shadow-lift hover:-translate-y-0.5 ${kindStyle[kind].border} focus-visible:outline-2 focus-visible:outline-accent`}
     >
       <div className="flex items-center justify-between gap-2">
-        <TypeChip type={kind} />
+        <span className="flex items-center gap-1.5 min-w-0">
+          <TypeChip type={kind} />
+          {p.company && <CompanyChip company={p.company} lead />}
+          {(p.participants?.length ?? 0) > 0 && <span className="text-caption text-text-muted" title={p.participants!.map((c) => c.name).join(", ")}>+{p.participants!.length}</span>}
+        </span>
         <span className="text-caption text-text-muted num">{p.code}</span>
       </div>
       <div className="flex flex-col gap-1 min-w-0">

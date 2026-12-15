@@ -1,3 +1,4 @@
+import { isPmoRole } from "@sprezza/shared";
 import { useMemo, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,6 +17,7 @@ import { BlockedPanel } from "../components/BlockedPanel";
 import { useToast } from "../components/Toast";
 import { LessonSuggestions } from "../components/governance/LessonsTab";
 import type { LessonSuggestion } from "../lib/governance";
+import { useCompanies } from "../lib/workspace";
 import { t } from "../i18n/pt-BR";
 import { LayoutGrid, List, Plus, Search } from "lucide-react";
 import { kindStyle, TypeChip } from "../components/brand";
@@ -36,6 +38,9 @@ export interface Project {
   managerName?: string | null;
   portfolioName?: string | null;
   health?: { overall: string; schedule: string } | null;
+  /** GRP-02: empresa líder e participantes. */
+  company?: { id: string; name: string; shortName: string } | null;
+  participants?: { id: string; name: string; shortName: string }[];
 }
 
 const healthTones = { green: "good", amber: "warn", red: "critical", n_a: "neutral" } as const;
@@ -192,9 +197,9 @@ export function ProjectsPage() {
 function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const { session } = useSession();
+  const { session, can } = useSession();
   // Só esconde o campo; o servidor decide (Gestor vira Responsável sozinho).
-  const askResponsible = session?.user.globalRole === "pmo";
+  const askResponsible = isPmoRole(session?.user.globalRole ?? "viewer");
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
   const [kind, setKind] = useState<"simple" | "traditional" | "hybrid" | "scrum">("simple");
   const isTrad = kind === "traditional" || kind === "hybrid";
@@ -212,6 +217,10 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
   const [tags, setTags] = useState("");
   const [related, setRelated] = useState<string | null>(null);
   const [error, setError] = useState<RuleErrorBody | null>(null);
+  // GRP-03: PMO do grupo e Proprietário escolhem a empresa; os demais criam na sua (o servidor decide).
+  const companies = useCompanies();
+  const chooseCompany = can("manageCompanies") && (companies.data?.length ?? 0) > 0;
+  const [companyId, setCompanyId] = useState("");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -246,7 +255,7 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
               ...(start ? { startDate: start } : {}),
               ...(end ? { endDate: end } : {}),
             };
-      const body = { ...base, ...(tagList.length ? { tags: tagList } : {}) };
+      const body = { ...base, ...(tagList.length ? { tags: tagList } : {}), ...(companyId ? { companyId } : {}) };
       const p = await api<Project & { warnings?: { code: string; message: string }[] }>("POST", "/api/projects", body);
       toast(t.projects3.created, p.warnings?.length ? { message: p.warnings.map((w) => w.message).join(" "), tone: "accent" } : undefined);
       void qc.invalidateQueries({ queryKey: ["projects"] });
@@ -295,6 +304,10 @@ function NewProjectDialog({ onClose, onCreated }: { onClose: () => void; onCreat
             ))}
           </div>
         </fieldset>
+        {chooseCompany && (
+          <SelectField label={t.companies.lead} value={companyId} onChange={(e) => setCompanyId(e.target.value)}
+            options={[{ value: "", label: t.companies.group }, ...(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
+        )}
         <TextField label={t.projects3.code} value={code} onChange={(e) => setCode(e.target.value)} required />
         <TextField label={t.projects3.name} value={name} onChange={(e) => setName(e.target.value)} required />
         {isTrad && (

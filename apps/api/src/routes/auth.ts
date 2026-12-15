@@ -56,7 +56,11 @@ export const authRoutes =
 
     app.get("/auth/me", pending, async (req) => {
       const auth = authOf(req);
-      const capabilities = (Object.keys(CAPABILITIES) as Capability[]).filter((c) => can(auth.role, c));
+      // GRP-04: o PMO de empresa não tem as capacidades que valem para o grupo inteiro.
+      const groupWide: Capability[] = ["managePolicy", "manageRateCards", "manageSimpleStatuses", "managePortfolio", "manageCompanies"];
+      const capabilities = (Object.keys(CAPABILITIES) as Capability[]).filter(
+        (c) => can(auth.role, c) && !(auth.companyScope && groupWide.includes(c)),
+      );
       return { user: await me(db, auth), capabilities };
     });
 

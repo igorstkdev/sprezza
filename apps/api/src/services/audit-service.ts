@@ -1,7 +1,8 @@
 // Consulta da auditoria (matriz §2.6: Admin e PMO veem tudo; Gestor só do seu projeto).
 import { sql } from "drizzle-orm";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { assertVisible, projectAccess } from "./project-service.js";
+import { isAdmin, isGroupPmo, isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { can } from "@sprezza/shared";
 import type { AuditRow } from "../db/schema.js";
@@ -81,8 +82,18 @@ export async function queryAudit(
   auth: AuthCtx,
   f: { entityType?: string | undefined; entityId?: string | undefined; projectId?: string | undefined },
 ): Promise<AuditEntry[]> {
-  if (auth.role === "admin" || auth.role === "pmo") {
+  if (isAdmin(auth) || isGroupPmo(auth)) {
     return withTx(db, dbCtx(auth), (tx) => listAudit(tx, f, 200, can(auth.role, "viewCosts")));
+  }
+  if (isPmo(auth)) {
+    // GRP-01: o PMO de empresa vê a auditoria dos projetos da empresa dele.
+    if (!f.projectId) {
+      throw new RuleError(403, "GRP-01", "O PMO de empresa vê a auditoria dos projetos da empresa dele.", ["Informar o projeto"]);
+    }
+    return withTx(db, dbCtx(auth), async (tx) => {
+      assertVisible(await projectAccess(tx, auth, f.projectId!));
+      return listAudit(tx, { projectId: f.projectId }, 200, can(auth.role, "viewCosts"));
+    });
   }
   if (auth.role === "manager") {
     if (!f.projectId) {

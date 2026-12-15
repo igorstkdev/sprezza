@@ -26,6 +26,8 @@ import { OpsBoardPage } from "./pages/OpsBoardPage";
 import { LicensePage } from "./pages/LicensePage";
 import { BackupsPage } from "./pages/BackupsPage";
 import { MaintenanceNotice } from "./components/MaintenanceNotice";
+import { ProfilePage } from "./pages/ProfilePage";
+import { CompaniesSettings, GeneralSettings, SettingsShell } from "./pages/SettingsPage";
 import { t } from "./i18n/pt-BR";
 
 export function App() {
@@ -64,14 +66,20 @@ export function App() {
             <Route path="pessoas/:id" element={<PersonDetailPage />} />
             <Route path="horas" element={<MyHoursPage />} />
             {can("viewCosts") && <Route path="valores-hora" element={<RateCardsPage />} />}
-            {can("manageSimpleStatuses") && <Route path="status-simples" element={<SimpleStatusesPage />} />}
             <Route path="alertas" element={<AlertsPage />} />
             <Route path="notificacoes" element={<NotificationsPage />} />
             <Route path="notificacoes/preferencias" element={<NotificationPrefsPage />} />
-            {can("manageSmtp") && <Route path="email" element={<SmtpPage />} />}
-            {can("manageLicense") && <Route path="licenca" element={<LicensePage />} />}
-            {can("manageBackup") && <Route path="backups" element={<BackupsPage />} />}
-            {can("managePolicy") && <Route path="politica" element={<PolicyPage />} />}
+            <Route path="perfil" element={<ProfilePage />} />
+            {/* Configurações em abas (pedido do Igor, 14/12/2026): as telas antigas viram abas e mantêm o endereço. */}
+            <Route element={<SettingsShell />}>
+              <Route path="configuracoes" element={<GeneralSettings />} />
+              {can("manageCompanies") && <Route path="configuracoes/empresas" element={<CompaniesSettings />} />}
+              {can("manageSmtp") && <Route path="email" element={<SmtpPage />} />}
+              {can("manageLicense") && <Route path="licenca" element={<LicensePage />} />}
+              {can("manageBackup") && <Route path="backups" element={<BackupsPage />} />}
+              {can("managePolicy") && <Route path="politica" element={<PolicyPage />} />}
+              {can("manageSimpleStatuses") && <Route path="status-simples" element={<SimpleStatusesPage />} />}
+            </Route>
             <Route path="usuarios" element={<UsersPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

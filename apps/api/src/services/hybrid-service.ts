@@ -20,7 +20,7 @@ import {
   type RuleWarning,
 } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { brDate, pgUuidArray } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
@@ -313,7 +313,7 @@ export function setPackageTeam(db: Db, auth: AuthCtx, projectId: string, nodeId:
     const started = await sprintStarted(tx, scope.id);
     let reason: string | null = null;
     if (started && rolesChanged) {
-      if (auth.role !== "pmo") {
+      if (!isPmo(auth)) {
         throw new RuleError(403, "NUC-01", "Depois da primeira sprint, só o PMO troca o PO ou o SM do pacote.", ["Perfil PMO"]);
       }
       reason = input.reason?.trim() ?? "";

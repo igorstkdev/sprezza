@@ -1,3 +1,4 @@
+import { isPmoRole } from "@sprezza/shared";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { PROJECT_PHASE_LABELS, type ProjectPhase, type RuleErrorBody } from "@sprezza/shared";
@@ -73,7 +74,7 @@ export function TraditionalProject({ projectId, hybrid = false }: { projectId: s
   const [roles, setRoles] = useState(false);
   const [advanceError, setAdvanceError] = useState<RuleErrorBody | null>(null);
   const { session } = useSession();
-  const isPmo = session?.user.globalRole === "pmo";
+  const isPmo = isPmoRole(session?.user.globalRole ?? "viewer");
   const project = useTradProject(projectId);
   const schedule = useSchedule(projectId);
   const wbs = useWbs(projectId);

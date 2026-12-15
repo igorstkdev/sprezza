@@ -80,7 +80,7 @@ Type: dirifempty; Name: "{app}\service"
 Type: dirifempty; Name: "{app}"
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall.ps1"" -AppDir ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "SprezzaServicos"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall.ps1"" -AppDir ""{app}"" -DataDir ""{reg:HKLM\Software\Sprezza,DataDir|}"""; Flags: runhidden waituntilterminated; RunOnceId: "SprezzaServicos"
 
 [Code]
 var
@@ -372,8 +372,9 @@ begin
     'Ele inicia sozinho com o Windows e faz backup do banco todos os dias.';
   Texto := 'Acesse pelo navegador, de qualquer máquina da rede:' + #13#10 + '    ' + Endereco + #13#10 +
     '    (neste computador: https://localhost:' + GetHttpsPort('') + ')' + #13#10#13#10 +
-    'O navegador avisa sobre o certificado (ele é da própria instalação). Para confiar nele, importe ' +
-    GetDataDir('') + '\sprezza-certificado.cer em "Autoridades de Certificação Raiz Confiáveis".' + #13#10#13#10;
+    'A conexão é segura neste computador: a instalação criou uma autoridade local e já confia nela. ' +
+    'Nas outras máquinas da rede, importe ' + GetDataDir('') + '\sprezza-autoridade.cer em ' +
+    '"Autoridades de Certificação Raiz Confiáveis" (ou distribua por política de grupo).' + #13#10#13#10;
   if AdminCriado then
     Texto := Texto + 'Administrador:  ' + AdminLogin + #13#10 + 'Senha provisória:  ' + AdminSenha + #13#10#13#10 +
       'ANOTE A SENHA AGORA: ela não será mostrada de novo. No primeiro acesso o Sprezza pede para trocá-la.'

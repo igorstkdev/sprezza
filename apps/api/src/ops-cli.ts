@@ -85,16 +85,16 @@ async function init(): Promise<void> {
     }
     const orgId = await createOrg(pool, signed.data.orgName, { id: signed.data.orgId });
     await saveLicense(pool, orgId, signed);
-    // §11.2: Admin inicial com troca de senha obrigatória no primeiro acesso.
+    // §11.2: usuário inicial com troca de senha obrigatória; USR-08: ele é o Proprietário.
     await createUser(pool, orgId, {
       username: values["admin-username"],
       name: values["admin-name"],
       email: values["admin-email"],
       password,
-      role: "admin",
+      role: "owner",
       mustChangePassword: true,
     });
-    console.log(`Organização "${signed.data.orgName}" criada com o Administrador ${values["admin-username"]}.`);
+    console.log(`Organização "${signed.data.orgName}" criada com o Proprietário ${values["admin-username"]}.`);
   } finally {
     await pool.end();
   }

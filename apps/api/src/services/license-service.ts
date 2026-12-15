@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import type { KeyObject } from "node:crypto";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { license } from "../db/schema.js";
-import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isAdmin, isPmo, assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import {
   daysBetween,
@@ -155,7 +155,7 @@ export async function getLicense(db: Db, auth: AuthCtx): Promise<LicenseStatus> 
 export async function licenseBanner(db: Db, auth: AuthCtx) {
   const s = await withTx(db, dbCtx(auth), licenseStatusTx);
   // Aviso de vencimento só para Admin e PMO; somente leitura, para todos.
-  const warn = s.state === "expiring" && (auth.role === "admin" || auth.role === "pmo");
+  const warn = s.state === "expiring" && (isAdmin(auth) || isPmo(auth));
   return { state: s.readOnly || warn ? s.state : "valid", validUntil: s.validUntil, daysLeft: s.daysLeft, readOnly: s.readOnly };
 }
 

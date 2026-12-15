@@ -137,7 +137,11 @@ export const createUserSchema = z.object({
   temporaryPassword: z.string(),
 });
 
-export const updateRoleSchema = z.object({ globalRole: z.enum(GLOBAL_ROLES) });
+export const updateRoleSchema = z.object({
+  globalRole: z.enum(GLOBAL_ROLES),
+  /** GRP-01: abrangência do PMO (null = o grupo inteiro). */
+  companyScopeId: z.string().uuid().nullish(),
+});
 export const resetPasswordSchema = z.object({ temporaryPassword: z.string() });
 
 export const preferencesSchema = z.object({
@@ -168,6 +172,11 @@ export interface PublicUser {
   active: boolean;
   theme: (typeof THEMES)[number];
   density: (typeof DENSITIES)[number];
+  /** GRP-01: empresa do PMO de empresa (null = grupo). */
+  companyScopeId: string | null;
+  homePage: string | null;
+  hasAvatar: boolean;
+  avatarVersion: string;
 }
 
 // ---------- fatia 3: projeto Simples ----------
@@ -191,6 +200,8 @@ export const projectInputSchema = z.object({
   productOwnerPersonId: z.string().uuid().nullish(),
   scrumMasterPersonId: z.string().uuid().nullish(),
   developerPersonIds: z.array(z.string().uuid()).max(100).default([]),
+  /** GRP-03: empresa líder do projeto (PMO de empresa: sempre a dele). */
+  companyId: z.string().uuid().nullish(),
   sprintLengthDays: z.number().int().min(SPRINT_LENGTH_MIN_DAYS).max(SPRINT_LENGTH_MAX_DAYS).default(14),
   estimation: z.enum(ESTIMATION_MODES).default("points"),
   pointsSequence: z.array(z.number().positive()).min(2).max(20).optional(),
@@ -814,6 +825,8 @@ export const dashboardFilterSchema = z.object({
   type: z.enum(PROJECT_TYPES).optional(),
   managerId: z.string().uuid().optional(),
   health: z.enum(["green", "amber", "red", "n_a"]).optional(),
+  projectId: z.string().uuid().optional(),
+  companyId: z.string().uuid().optional(),
 });
 export type DashboardFilter = z.infer<typeof dashboardFilterSchema>;
 
@@ -831,6 +844,8 @@ export const opsBoardInputSchema = z.object({
   wipEnforced: z.boolean().default(false),
   ownerPersonId: z.string().uuid().nullish(),
   projectId: z.string().uuid().nullish(),
+  /** GRP-03: empresa do quadro (PMO de empresa: sempre a dele). */
+  companyId: z.string().uuid().nullish(),
 });
 export type OpsBoardInput = z.infer<typeof opsBoardInputSchema>;
 export const opsBoardUpdateSchema = z
@@ -886,3 +901,54 @@ export const opsCardMoveSchema = z.object({ columnId: z.string().uuid() });
 /** Converter cartão em projeto: Simples ou Tradicional (§6.2). */
 export const opsCardConvertSchema = projectInputSchema.extend({ type: z.enum(["simple", "traditional"]) });
 export type OpsCardConvertInput = z.infer<typeof opsCardConvertSchema>;
+
+// ---------- Pedido do Igor (14/12/2026): empresas do grupo, configurações e perfil ----------
+
+/** CFG-02 / USR-09: imagem em data URL. O tamanho e o tipo são checados no servidor. */
+const dataUrl = z.string().trim().max(800_000).regex(/^data:image\/[a-z+.-]+;base64,[A-Za-z0-9+/=]+$/, "Imagem inválida");
+
+export const companyInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  shortName: z.string().trim().min(1).max(24),
+  logo: dataUrl.nullish(),
+});
+export type CompanyInput = z.infer<typeof companyInputSchema>;
+export const companyUpdateSchema = companyInputSchema.extend({ logo: dataUrl.nullable() }).partial().strict();
+export type CompanyUpdate = z.infer<typeof companyUpdateSchema>;
+
+/** GRP-02: empresa líder e participantes do projeto. */
+export const projectCompaniesSchema = z.object({
+  companyId: z.string().uuid().nullable(),
+  participantIds: z.array(z.string().uuid()).max(50).default([]),
+});
+export type ProjectCompaniesInput = z.infer<typeof projectCompaniesSchema>;
+
+export const APP_MODES = ["personal", "colab"] as const;
+export type AppMode = (typeof APP_MODES)[number];
+export const APP_MODE_LABELS: Record<AppMode, string> = { personal: "Pessoal", colab: "Colab" };
+
+/** CFG-01: configuração do ambiente. */
+export const orgSettingsSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    mode: z.enum(APP_MODES),
+    logo: dataUrl.nullable(),
+  })
+  .partial()
+  .strict();
+export type OrgSettingsInput = z.infer<typeof orgSettingsSchema>;
+
+export const HOME_PAGES = ["/", "/projetos", "/quadros", "/painel", "/horas"] as const;
+
+/** USR-09: o próprio perfil. */
+export const profileUpdateSchema = z
+  .object({
+    email: z.string().trim().email().max(200),
+    phone: z.string().trim().max(30).nullable(),
+    bio: z.string().trim().max(500).nullable(),
+    avatar: dataUrl.nullable(),
+    homePage: z.enum(HOME_PAGES).nullable(),
+  })
+  .partial()
+  .strict();
+export type ProfileUpdate = z.infer<typeof profileUpdateSchema>;

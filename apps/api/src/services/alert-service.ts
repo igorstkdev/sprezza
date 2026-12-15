@@ -4,7 +4,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { can, type AlertSeverity } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { ofCompany } from "./project-service.js";
+import { isGroupPmo, isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { notify, projectManagers } from "./notification-service.js";
 
@@ -103,7 +104,12 @@ export function listAlerts(db: Db, auth: AuthCtx, f: { openOnly?: boolean } = {}
   if (!can(auth.role, "viewAlerts")) {
     // SIM-03 (decisão do Igor, 04/12/2026): o Responsável do projeto também vê, seja qual for o perfil.
     where.push(sql`(${own} or (a.rule_code = 'SIM-03' and a.project_id in (${mine})))`);
-  } else if (auth.role !== "pmo") {
+  } else if (isPmo(auth) && !isGroupPmo(auth)) {
+    // GRP-01: o PMO de empresa vê os alertas dos projetos e das pessoas da empresa dele.
+    const cid = auth.companyScope!;
+    where.push(sql`(${own} or a.project_id in (select p.id from project p where ${ofCompany(cid)})
+      or (a.entity_type = 'person' and a.entity_id in (select pe.id from person pe where pe.company_id = ${cid})))`);
+  } else if (!isPmo(auth)) {
     where.push(sql`(${own} or a.project_id in (${mine}) or (a.entity_type = 'person' and a.entity_id in (
       select x.person_id from project_member x where x.archived_at is null and x.project_id in (${mine}))))`);
   }
@@ -137,7 +143,9 @@ export function acknowledgeAlert(db: Db, auth: AuthCtx, id: string): Promise<Ale
     );
     const a = r.rows[0];
     if (!a) throw notFound("Alerta");
-    const allowed = auth.role === "pmo" || a.owner === auth.personId || (auth.role !== "viewer" && a.manages);
+    const pmoOk = isGroupPmo(auth) || (isPmo(auth) && !!a.projectId &&
+      !!(await tx.execute(sql`select 1 from project p where p.id = ${a.projectId} and ${ofCompany(auth.companyScope!)}`)).rowCount);
+    const allowed = pmoOk || a.owner === auth.personId || (auth.role !== "viewer" && a.manages);
     if (!allowed) {
       throw new RuleError(403, "NUC-01", "Só o dono do alerta, o Gerente/Responsável do projeto ou o PMO reconhece.", [
         "Ser dono do alerta, Gerente/Responsável do projeto ou PMO",

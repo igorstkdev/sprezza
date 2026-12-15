@@ -246,6 +246,13 @@
       "when": 1797292042480,
       "tag": "0034_fatia13_quadro_projeto",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797297943761,
+      "tag": "0035_grupo_empresas_proprietario",
+      "breakpoints": true
     }
   ]
 }

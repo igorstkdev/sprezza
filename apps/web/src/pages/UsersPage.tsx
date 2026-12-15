@@ -15,6 +15,7 @@ import { Dialog } from "../components/Dialog";
 import { SelectField, TextField } from "../components/TextField";
 import { BlockedPanel } from "../components/BlockedPanel";
 import { useToast } from "../components/Toast";
+import { useCompanies } from "../lib/workspace";
 import { t } from "../i18n/pt-BR";
 import type { Person } from "./PersonsPage";
 
@@ -29,7 +30,12 @@ interface AuditEntry {
   occurredAt: string;
 }
 
-const roleOptions = GLOBAL_ROLES.map((r) => ({ value: r, label: t.roles[r] }));
+const allRoleOptions = GLOBAL_ROLES.map((r) => ({ value: r, label: t.roles[r] }));
+/** USR-08: o perfil Proprietário só aparece para quem é Proprietário (o servidor confere). */
+function useRoleOptions() {
+  const { session } = useSession();
+  return session?.user.globalRole === "owner" ? allRoleOptions : allRoleOptions.filter((o) => o.value !== "owner");
+}
 const dateTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : t.users.never;
 
@@ -157,6 +163,7 @@ function CreateUserDialog({ open, onClose, users }: { open: boolean; onClose: ()
   const [personId, setPersonId] = useState("");
   const [username, setUsername] = useState("");
   const [role, setRole] = useState<GlobalRole>("contributor");
+  const roleOptions = useRoleOptions();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<RuleErrorBody | null>(null);
 
@@ -205,11 +212,14 @@ function RoleDialog({ user, onClose }: { user: PublicUser; onClose: () => void }
   const qc = useQueryClient();
   const toast = useToast();
   const [role, setRole] = useState<GlobalRole>(user.globalRole);
+  const [scope, setScope] = useState(user.companyScopeId ?? "");
+  const roleOptions = useRoleOptions();
+  const companies = useCompanies();
   const [error, setError] = useState<RuleErrorBody | null>(null);
   async function submit(e: FormEvent) {
     e.preventDefault();
     try {
-      await api("PATCH", `/api/users/${user.id}/role`, { globalRole: role });
+      await api("PATCH", `/api/users/${user.id}/role`, { globalRole: role, companyScopeId: role === "pmo" && scope ? scope : null });
       toast(t.users.updated);
       void qc.invalidateQueries({ queryKey: ["users"] });
       onClose();
@@ -221,6 +231,10 @@ function RoleDialog({ user, onClose }: { user: PublicUser; onClose: () => void }
     <Dialog open onClose={onClose} title={t.users.changeRole} description={user.personName}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <SelectField label={t.users.role} value={role} onChange={(e) => setRole(e.target.value as GlobalRole)} options={roleOptions} />
+        {role === "pmo" && (companies.data?.length ?? 0) > 0 && (
+          <SelectField label={t.companies.scope} hint={t.companies.scopeHint} value={scope} onChange={(e) => setScope(e.target.value)}
+            options={[{ value: "", label: t.companies.scopeGroup }, ...(companies.data ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
+        )}
         {error && <BlockedPanel error={error} />}
         <div className="flex justify-end gap-2.5">
           <Button onClick={onClose}>{t.users.cancel}</Button>

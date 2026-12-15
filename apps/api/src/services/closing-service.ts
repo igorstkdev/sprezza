@@ -14,7 +14,7 @@
 import { sql } from "drizzle-orm";
 import { TASK_STATUS_LABELS, type ClosureTermInput, type TaskStatus } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { agilePackageGaps } from "./hybrid-service.js";
@@ -189,7 +189,7 @@ async function loadTerm(tx: Tx, projectId: string, lock = false): Promise<Closur
   return r.rows[0] ?? EMPTY_TERM;
 }
 
-const isEditor = (auth: AuthCtx, a: TradAccess) => auth.role === "pmo" || (auth.role !== "viewer" && a.isManager);
+const isEditor = (auth: AuthCtx, a: TradAccess) => isPmo(auth) || (auth.role !== "viewer" && a.isManager);
 const isSponsor = (auth: AuthCtx, a: TradAccess) => !!a.sponsorPersonId && a.sponsorPersonId === auth.personId;
 
 async function closureDto(tx: Tx, auth: AuthCtx, a: TradAccess): Promise<ClosureDto> {

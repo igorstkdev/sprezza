@@ -22,6 +22,9 @@ export const RULES = {
   "USR-05": "Usuário só vê projetos em que é membro, salvo PMO e Leitor com escopo",
   "USR-06": "Usuário desativado não ocupa papel obrigatório em projeto ativo",
   "USR-07": "Senha mínima de 10 caracteres; bloqueio de 15 min após 5 falhas",
+  // Pedido do Igor (14/12/2026): perfil Proprietário e perfil do próprio usuário.
+  "USR-08": "Só um Proprietário concede ou retira o perfil Proprietário; o Proprietário conta como Administrador na USR-01",
+  "USR-09": "O usuário edita o próprio perfil (foto, telefone, e-mail, apresentação, página inicial); foto PNG, JPG ou WEBP até 256 KB",
   "SIM-01": "Término não pode ser anterior ao início",
   "SIM-02": "Tarefa com dependência é empurrada quando a antecessora atrasa",
   "SIM-03": "Tarefa vencida e não concluída gera alerta ao responsável e ao gestor",
@@ -100,6 +103,15 @@ export const RULES = {
   "INS-04": "Só o Administrador gerencia licença, backup e restauração",
   "INS-05": "Restauração e atualização fazem backup antes; backup de versão mais nova é recusado",
   "INS-06": "Backup automático diário com retenção configurável, mantendo sempre o mais recente",
+  // Pedido do Igor (14/12/2026): grupo com várias empresas (estrutura aprovada: empresas dentro do grupo).
+  "GRP-01": "PMO de empresa só vê e gerencia projetos e quadros em que a empresa dele é líder ou participante",
+  "GRP-02": "Só o PMO do grupo (ou o Proprietário) cadastra empresas e define a empresa líder e as participantes de um projeto",
+  "GRP-03": "PMO de empresa cria projetos e quadros só na própria empresa",
+  "GRP-04": "Política, valores/hora, status do Simples e portfólios valem para o grupo: só o PMO do grupo altera",
+  "GRP-05": "Empresa com projeto ou quadro ativo não é arquivada",
+  // Pedido do Igor (14/12/2026): configurações do ambiente.
+  "CFG-01": "Só o Administrador ou o Proprietário altera a configuração do ambiente (modo, nome e logo)",
+  "CFG-02": "Logo da organização ou da empresa: PNG, JPG, WEBP ou SVG até 512 KB",
 } as const;
 
 export type RuleCode = keyof typeof RULES;

@@ -27,6 +27,7 @@ import { useSimpleStatuses, useTasks } from "../lib/tasks";
 import { t } from "../i18n/pt-BR";
 import { Kanban, Plus } from "lucide-react";
 import { BackButton } from "../components/BackButton";
+import { ProjectCompanies } from "../components/CompanyChips";
 import { TypeChip } from "../components/brand";
 import { useOpsBoards } from "../lib/ops";
 import type { Person } from "./PersonsPage";
@@ -68,6 +69,7 @@ export function ProjectDetailPage() {
           ) : undefined
         }
       />
+      {p && <ProjectCompanies projectId={id} company={p.company ?? null} participants={p.participants ?? []} />}
       {p && <ProgramLine projectId={id} programId={p.programId ?? null} programName={p.programName ?? null} portfolioName={p.portfolioName ?? null} />}
       {p && <HealthHeader projectId={id} projectType={p.type} />}
       {p && <LinkedBoards projectId={id} />}

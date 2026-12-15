@@ -21,7 +21,8 @@ import {
   type ScrumRolesInput,
 } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { setLeadCompany } from "./company-service.js";
+import { isPmo, assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { pgUuidArray, textArray } from "../lib/format.js";
 import { raiseAlert, resolveAlert } from "./alert-service.js";
@@ -222,6 +223,7 @@ export function createScrum(db: Db, auth: AuthCtx, input: ProjectInput) {
           returning id`,
     );
     const id = r.rows[0]!.id;
+    await setLeadCompany(tx, auth, id, input.companyId);
     const practices = {
       estimation: input.estimation,
       pointsSequence: input.pointsSequence ?? [...DEFAULT_POINTS_SEQUENCE],
@@ -368,7 +370,7 @@ export async function changeScrumRoles(db: Db, auth: AuthCtx, projectId: ScopeRe
 export async function updatePractices(db: Db, auth: AuthCtx, projectId: ScopeRef, input: ScrumPracticesInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
-    if (auth.role !== "pmo") assertRole(auth, a, ["po", "sm"], "muda as práticas do projeto");
+    if (!isPmo(auth)) assertRole(auth, a, ["po", "sm"], "muda as práticas do projeto");
     assertActiveProject(a);
     const practices = {
       estimation: input.estimation ?? a.practices.estimation,
@@ -468,7 +470,7 @@ export function getDod(db: Db, auth: AuthCtx, projectId: ScopeRef) {
 export function publishDod(db: Db, auth: AuthCtx, projectId: ScopeRef, input: DodInput) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const a = await scrumAccess(tx, auth, projectId);
-    if (auth.role !== "pmo") assertRole(auth, a, ["po", "sm"], "publica a Definition of Done");
+    if (!isPmo(auth)) assertRole(auth, a, ["po", "sm"], "publica a Definition of Done");
     assertActiveProject(a);
     const texts = [...new Set(input.criteria.map((c) => c.trim()))];
     const prev = await currentDod(tx, a.scopeId);

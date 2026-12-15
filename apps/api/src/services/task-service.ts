@@ -23,7 +23,7 @@
 import { sql } from "drizzle-orm";
 import { type TaskInput, type TaskStatus, type TaskUpdate } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { rankAfter, rankBetween } from "../lib/rank.js";
 import { countWorkdays, finishAfter, nextWorkday, type WorkCalendar } from "../lib/workdays.js";
@@ -67,7 +67,7 @@ export async function writable(tx: Tx, auth: AuthCtx, projectId: string): Promis
     assertVisible(a);
     throw new RuleError(403, "NUC-01", "O perfil Leitor só consulta.", ["Perfil que trabalha no projeto"]);
   }
-  if (auth.role !== "pmo" && !a.member) {
+  if (!(isPmo(auth) && a.visible) && !a.member) {
     throw new RuleError(403, "USR-05", "Só os membros do projeto editam as tarefas.", ["Ser membro do projeto"]);
   }
   assertSimple(a);

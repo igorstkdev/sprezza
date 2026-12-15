@@ -14,6 +14,7 @@ import { createAccessLog, type AccessLog } from "./lib/access-log.js";
 import { FileStore } from "./lib/file-store.js";
 import { resolveSession } from "./services/auth-service.js";
 import { authRoutes } from "./routes/auth.js";
+import { workspaceRoutes } from "./routes/workspace.js";
 import { userRoutes } from "./routes/users.js";
 import { personRoutes } from "./routes/persons.js";
 import { projectRoutes } from "./routes/projects.js";
@@ -278,6 +279,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(smtpRoutes(deps), { prefix: "/api/admin/smtp" });
   await app.register(opsRoutes(deps), { prefix: "/api" });
   await app.register(adminRoutes(deps), { prefix: "/api" });
+  await app.register(workspaceRoutes(deps), { prefix: "/api" });
   if (opts.webDist) {
     // Instalação: a interface compilada sai da mesma porta; rota desconhecida
     // fora de /api devolve o index.html (o roteamento é do navegador).

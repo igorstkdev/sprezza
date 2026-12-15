@@ -131,6 +131,47 @@ function Write-ApiServiceXml {
   return (Join-Path $serviceDir "$ApiServiceName.exe")
 }
 
+
+# HTTPS confiável (pedido do Igor, 14/12/2026): em vez de um certificado autoassinado, a
+# instalação cria uma autoridade local, emite com ela o certificado do servidor (nome da
+# máquina, localhost e IPs) e coloca a autoridade em "Autoridades de Certificação Raiz
+# Confiáveis" do computador. A chave privada da autoridade é apagada logo depois de
+# assinar: ela não emite mais nada. Edge e Chrome deixam de mostrar "Não seguro".
+function New-TrustedCertificate([string] $pfxPath, [string] $pfxPassword) {
+  $hostName = [System.Net.Dns]::GetHostName()
+  $fqdn = $hostName
+  try { $fqdn = [System.Net.Dns]::GetHostEntry($hostName).HostName } catch { }
+  $myStore = if ($NoServices) { 'Cert:\CurrentUser\My' } else { 'Cert:\LocalMachine\My' }
+  $ca = New-SelfSignedCertificate -Subject "CN=Sprezza Autoridade Local ($hostName)" -FriendlyName 'Sprezza Autoridade Local' `
+    -CertStoreLocation $myStore -KeyUsage CertSign, CRLSign, DigitalSignature -KeyUsageProperty Sign `
+    -TextExtension @('2.5.29.19={critical}{text}ca=1&pathlength=0') -NotAfter (Get-Date).AddYears(10) `
+    -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256
+  $dns = @($hostName, 'localhost') + @($fqdn | Where-Object { $_ -and $_ -ne $hostName })
+  $ips = @('127.0.0.1') + @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object { $_.IPAddress })
+  $san = '2.5.29.17={text}' + ((@($dns | ForEach-Object { "DNS=$_" }) + @($ips | Select-Object -Unique | ForEach-Object { "IPAddress=$_" })) -join '&')
+  # 825 dias: o máximo que navegadores aceitam também para autoridade local; a atualização renova antes de vencer.
+  $cert = New-SelfSignedCertificate -Subject "CN=$hostName" -Signer $ca -FriendlyName 'Sprezza HTTPS' -CertStoreLocation $myStore `
+    -TextExtension @($san, '2.5.29.37={text}1.3.6.1.5.5.7.3.1') -KeyUsage DigitalSignature, KeyEncipherment `
+    -NotAfter (Get-Date).AddDays(825) -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy Exportable
+  Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password (ConvertTo-SecureString $pfxPassword -AsPlainText -Force) | Out-Null
+  $caFile = Join-Path $DataDir 'sprezza-autoridade.cer'
+  Export-Certificate -Cert $ca -FilePath $caFile | Out-Null
+  # Sem a chave privada da autoridade em lugar nenhum.
+  Remove-Item -Path "$myStore\$($cert.Thumbprint)", "$myStore\$($ca.Thumbprint)" -Force
+  if (-not $NoServices) {
+    Import-Certificate -FilePath $caFile -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+  }
+  return [ordered]@{ caThumbprint = $ca.Thumbprint; notAfter = $cert.NotAfter.ToString('s') }
+}
+
+# Remove da lista de confiança a autoridade antiga (troca de certificado).
+function Remove-OldAuthority([string] $thumbprint) {
+  if ($thumbprint -and -not $NoServices) {
+    Remove-Item -Path "Cert:\LocalMachine\Root\$thumbprint" -Force -ErrorAction SilentlyContinue
+  }
+}
+
 # ------------------------------------------------------------------ atualização
 if ($Update) {
   if (-not (Test-Path $ConfigFile)) { throw "Instalação não encontrada em $DataDir (falta $ConfigFile)." }
@@ -143,6 +184,20 @@ if ($Update) {
   } catch {
     Write-Step "FALHA na atualização: $($_.Exception.Message). O serviço da API ficou parado; o backup 'pre-update' está em $(Join-Path $DataDir 'backups')."
     throw
+  }
+  # HTTPS confiável: instalações antigas (certificado autoassinado) ou perto de vencer ganham
+  # certificado novo emitido pela autoridade local. O caminho e a senha do PFX continuam os mesmos.
+  $cfg = [IO.File]::ReadAllText($ConfigFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
+  $renew = (-not $cfg.tls.caThumbprint) -or (-not $cfg.tls.notAfter) -or ([datetime]$cfg.tls.notAfter -lt (Get-Date).AddDays(120))
+  if ($cfg.tls -and $renew) {
+    Write-Step 'Atualização: certificado HTTPS confiável (autoridade local)'
+    $old = $cfg.tls.caThumbprint
+    $info = New-TrustedCertificate -pfxPath $cfg.tls.pfx -pfxPassword $cfg.tls.passphrase
+    Remove-OldAuthority $old
+    $cfg.tls | Add-Member -NotePropertyName caThumbprint -NotePropertyValue $info.caThumbprint -Force
+    $cfg.tls | Add-Member -NotePropertyName notAfter -NotePropertyValue $info.notAfter -Force
+    [IO.File]::WriteAllText($ConfigFile, ($cfg | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    Remove-Item -Path (Join-Path $DataDir 'sprezza-certificado.cer') -Force -ErrorAction SilentlyContinue
   }
   if (-not $NoServices) {
     # O WinSW 2 lê o XML a cada início do serviço: basta regravar e iniciar.
@@ -194,15 +249,10 @@ if (-not $NoServices) {
 }
 Start-Postgres
 
-Write-Step 'HTTPS: certificado autoassinado da instalação'
+Write-Step 'HTTPS: autoridade local e certificado do servidor'
 $hostName = [System.Net.Dns]::GetHostName()
-$store = if ($NoServices) { 'Cert:\CurrentUser\My' } else { 'Cert:\LocalMachine\My' }
-$cert = New-SelfSignedCertificate -DnsName @($hostName, 'localhost') -CertStoreLocation $store `
-  -FriendlyName 'Sprezza HTTPS' -NotAfter (Get-Date).AddYears(5) -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048
 $pfxPath = Join-Path $ConfigDir 'sprezza.pfx'
-Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password (ConvertTo-SecureString $pfxPassword -AsPlainText -Force) | Out-Null
-Export-Certificate -Cert $cert -FilePath (Join-Path $DataDir 'sprezza-certificado.cer') | Out-Null
-Remove-Item -Path "$store\$($cert.Thumbprint)" -Force
+$tlsInfo = New-TrustedCertificate -pfxPath $pfxPath -pfxPassword $pfxPassword
 
 Write-Step 'Configuração da instalação'
 $config = [ordered]@{
@@ -211,7 +261,7 @@ $config = [ordered]@{
   databaseUrl      = "postgres://sprezza_app:$([Uri]::EscapeDataString($appPassword))@localhost:$PgPort/sprezza"
   port             = $HttpsPort
   host             = '0.0.0.0'
-  tls              = [ordered]@{ pfx = $pfxPath; passphrase = $pfxPassword }
+  tls              = [ordered]@{ pfx = $pfxPath; passphrase = $pfxPassword; caThumbprint = $tlsInfo.caThumbprint; notAfter = $tlsInfo.notAfter }
   filesDir         = Join-Path $DataDir 'files'
   backupDir        = Join-Path $DataDir 'backups'
   logsDir          = $LogsDir

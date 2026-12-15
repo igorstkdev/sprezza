@@ -1,30 +1,58 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Check, Monitor, Moon, Sun } from "lucide-react";
 import type { Theme } from "@sprezza/shared";
+import { Popover, MenuItem } from "./Popover";
 import { t } from "../i18n/pt-BR";
 
-const options: { value: Theme; Icon: typeof Sun }[] = [
-  { value: "light", Icon: Sun },
-  { value: "dark", Icon: Moon },
-  { value: "system", Icon: Monitor },
-];
+const ICONS: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
+const ORDER: Theme[] = ["light", "dark", "system"];
 
-/** Tema por ícone (sol, lua, monitor); o nome aparece na dica e para leitores de tela. */
+/**
+ * Tema em menu suspenso (pedido do Igor, 14/12/2026): o botão mostra o ícone do tema
+ * atual; o menu lista Claro, Escuro e Sistema. O ícone gira ao trocar.
+ */
 export function ThemeSwitch({ value, onChange }: { value: Theme; onChange: (t: Theme) => void }) {
+  const Current = ICONS[value];
   return (
-    <div role="group" aria-label={t.theme.label} className="inline-flex p-1 gap-0.5 bg-surface-muted rounded-pill">
-      {options.map(({ value: o, Icon }) => (
+    <Popover
+      label={t.theme.label}
+      width={196}
+      trigger={({ open, toggle, id }) => (
         <button
-          key={o}
           type="button"
-          aria-pressed={value === o}
-          aria-label={t.theme[o]}
-          title={t.ui.themeTitle(t.theme[o])}
-          onClick={() => onChange(o)}
-          className="grid place-items-center size-8 rounded-full cursor-pointer text-text-muted transition-colors duration-150 ease-out hover:text-text aria-pressed:bg-surface aria-pressed:text-text aria-pressed:shadow-[0_1px_3px_rgba(22,26,54,0.16)]"
+          onClick={toggle}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          aria-label={`${t.theme.label}: ${t.theme[value]}`}
+          title={t.ui.themeTitle(t.theme[value])}
+          className="group grid place-items-center size-9 rounded-full border border-border bg-surface text-text-muted cursor-pointer transition-colors duration-150 hover:text-text hover:border-border-strong aria-expanded:text-text aria-expanded:border-border-strong"
         >
-          <Icon size={16} strokeWidth={1.75} aria-hidden />
+          <Current key={value} size={17} strokeWidth={1.75} className="sz-swap" aria-hidden />
         </button>
-      ))}
-    </div>
+      )}
+    >
+      {(close) => (
+        <>
+          <p className="m-0 px-2.5 pt-1 pb-1.5 text-caption text-text-muted">{t.theme.label}</p>
+          {ORDER.map((o) => {
+            const Icon = ICONS[o];
+            return (
+              <MenuItem
+                key={o}
+                selected={o === value}
+                icon={<Icon size={16} strokeWidth={1.75} className="sz-ico sz-ico-spin" aria-hidden />}
+                hint={o === value ? <Check size={14} className="text-accent" aria-hidden /> : undefined}
+                onSelect={() => {
+                  onChange(o);
+                  close();
+                }}
+              >
+                {t.theme[o]}
+              </MenuItem>
+            );
+          })}
+        </>
+      )}
+    </Popover>
   );
 }

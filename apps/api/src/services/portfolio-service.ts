@@ -28,7 +28,7 @@ import { addDays } from "../lib/workdays.js";
 import { evmAt } from "./evm-service.js";
 import { scopeForecast } from "./forecast-service.js";
 import { loadPolicy } from "./policy-service.js";
-import { visibleTo } from "./project-service.js";
+import { ofCompany, visibleTo } from "./project-service.js";
 import { practicesOf } from "./scrum-service.js";
 import { loadCalendar, orgToday } from "./simple-rules-service.js";
 
@@ -197,6 +197,9 @@ function filters(f: DashboardFilter): SQL {
   if (f.type) parts.push(sql`p.type = ${f.type}`);
   if (f.managerId) parts.push(sql`coalesce(p.manager_person_id, a.product_owner_id) = ${f.managerId}`);
   if (f.health) parts.push(sql`coalesce(h.overall::text, 'n_a') = ${f.health}`);
+  // Pedido do Igor (14/12/2026): filtro por projeto e por empresa do grupo.
+  if (f.projectId) parts.push(sql`p.id = ${f.projectId}`);
+  if (f.companyId) parts.push(ofCompany(f.companyId));
   return parts.length ? sql`and ${sql.join(parts, sql` and `)}` : sql``;
 }
 

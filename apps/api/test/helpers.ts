@@ -52,7 +52,7 @@ export async function setupSuite() {
     return `sprezza_session=${cookie!.value}`;
   }
 
-  function call(cookie: string | null, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: unknown) {
+  function call(cookie: string | null, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", url: string, payload?: unknown) {
     return app.inject({
       method,
       url,

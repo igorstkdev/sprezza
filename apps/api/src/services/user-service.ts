@@ -1,9 +1,10 @@
 // Gestão de usuários pelo Administrador (§2.6, USR-01 a 05 e 07).
-import { and, eq, isNull, sql } from "drizzle-orm";
-import type { GlobalRole, PublicUser } from "@sprezza/shared";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { isAdminRole, type GlobalRole, type ProfileUpdate, type PublicUser } from "@sprezza/shared";
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { appUser, person, userSession } from "../db/schema.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { checkAvatar, decodeImage, AVATAR_MAX_BYTES, type DecodedImage } from "../lib/image.js";
 import { RuleError, notFound } from "../lib/errors.js";
 import { hashPassword } from "../lib/password.js";
 import { assertPasswordPolicy } from "./auth-service.js";
@@ -24,6 +25,10 @@ const publicColumns = {
   active: appUser.active,
   theme: appUser.theme,
   density: appUser.density,
+  companyScopeId: appUser.companyScopeId,
+  homePage: appUser.homePage,
+  hasAvatar: sql<boolean>`${appUser.avatar} is not null`,
+  avatarVersion: sql<string>`extract(epoch from ${appUser.updatedAt})::bigint::text`,
 };
 
 function selectUsers(tx: Tx) {
@@ -72,6 +77,7 @@ export async function createUser(
   input: { personId: string; username: string; globalRole: GlobalRole; temporaryPassword: string },
 ): Promise<PublicUser> {
   assertCan(auth, "manageUsers");
+  assertOwnerGrant(auth, null, input.globalRole, "concede o perfil");
   assertPasswordPolicy(input.temporaryPassword);
   const hash = await hashPassword(input.temporaryPassword);
   return withTx(db, dbCtx(auth), async (tx) => {
@@ -112,7 +118,7 @@ export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
     .innerJoin(person, eq(person.id, appUser.personId))
     .where(
       and(
-        eq(appUser.globalRole, "admin"),
+        inArray(appUser.globalRole, ["admin", "owner"]),
         eq(appUser.active, true),
         isNull(appUser.archivedAt),
         isNull(person.archivedAt),
@@ -121,6 +127,14 @@ export async function lockActiveAdmins(tx: Tx): Promise<string[]> {
     .orderBy(appUser.id)
     .for("update", { of: appUser });
   return rows.map((r) => r.id);
+}
+
+/** USR-08: só um Proprietário concede, retira ou mexe no acesso de um Proprietário. */
+function assertOwnerGrant(auth: AuthCtx, targetRole: GlobalRole | null, newRole: GlobalRole | null, what: string) {
+  if (auth.role === "owner") return;
+  if (targetRole === "owner" || newRole === "owner") {
+    throw new RuleError(403, "USR-08", `Só um Proprietário ${what} de um Proprietário.`, ["Ser Proprietário"]);
+  }
 }
 
 export function assertAnotherActiveAdmin(admins: string[], userId: string) {
@@ -141,7 +155,13 @@ async function lockTarget(tx: Tx, id: string) {
   return t;
 }
 
-export async function changeRole(db: Db, auth: AuthCtx, id: string, globalRole: GlobalRole): Promise<PublicUser> {
+export async function changeRole(
+  db: Db,
+  auth: AuthCtx,
+  id: string,
+  globalRole: GlobalRole,
+  companyScopeId: string | null = null,
+): Promise<PublicUser> {
   assertCan(auth, "manageUsers");
   if (id === auth.userId) {
     throw new RuleError(403, "USR-03", "Ninguém altera o próprio perfil global.", [
@@ -151,8 +171,15 @@ export async function changeRole(db: Db, auth: AuthCtx, id: string, globalRole: 
   return withTx(db, dbCtx(auth), async (tx) => {
     const admins = await lockActiveAdmins(tx);
     const t = await lockTarget(tx, id);
-    if (t.role === "admin" && t.active && globalRole !== "admin") assertAnotherActiveAdmin(admins, id);
-    await tx.update(appUser).set({ globalRole }).where(eq(appUser.id, id));
+    assertOwnerGrant(auth, t.role, globalRole, "concede ou retira o perfil");
+    if (isAdminRole(t.role) && t.active && !isAdminRole(globalRole)) assertAnotherActiveAdmin(admins, id);
+    // GRP-01: abrangência por empresa só vale para o PMO.
+    const scope = globalRole === "pmo" ? companyScopeId : null;
+    if (scope) {
+      const c = await tx.execute(sql`select 1 from company where id = ${scope} and archived_at is null`);
+      if (!c.rowCount) throw new RuleError(422, "VALIDATION", "Empresa inexistente ou arquivada.", ["Empresa ativa do grupo"]);
+    }
+    await tx.update(appUser).set({ globalRole, companyScopeId: scope }).where(eq(appUser.id, id));
     return getUser(tx, id);
   });
 }
@@ -200,7 +227,8 @@ export async function deactivate(db: Db, auth: AuthCtx, id: string): Promise<Pub
   return withTx(db, dbCtx(auth), async (tx) => {
     const admins = await lockActiveAdmins(tx);
     const t = await lockTarget(tx, id);
-    if (t.role === "admin" && t.active) assertAnotherActiveAdmin(admins, id);
+    assertOwnerGrant(auth, t.role, null, "desativa o acesso");
+    if (isAdminRole(t.role) && t.active) assertAnotherActiveAdmin(admins, id);
     if (t.active) {
       const [u] = await tx.select({ personId: appUser.personId }).from(appUser).where(eq(appUser.id, id));
       await assertNoRequiredRole(tx, u!.personId);
@@ -226,7 +254,8 @@ export async function resetPassword(db: Db, auth: AuthCtx, id: string, temporary
   assertPasswordPolicy(temporaryPassword);
   const hash = await hashPassword(temporaryPassword);
   return withTx(db, dbCtx(auth), async (tx) => {
-    await lockTarget(tx, id);
+    const t = await lockTarget(tx, id);
+    assertOwnerGrant(auth, t.role, null, "redefine a senha");
     // Decisões do Igor (03/12/2026): a redefinição desbloqueia (zera tentativas e
     // bloqueio do USR-07) e encerra na hora as sessões abertas (USR-02).
     await tx
@@ -254,3 +283,79 @@ export async function userHistory(db: Db, auth: AuthCtx, id: string): Promise<Au
   });
 }
 
+
+// ---------- USR-09: o próprio perfil (pedido do Igor, 14/12/2026) ----------
+
+export interface ProfileDto {
+  userId: string;
+  personId: string;
+  username: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  bio: string | null;
+  homePage: string | null;
+  jobTitle: string | null;
+  department: string | null;
+  globalRole: GlobalRole;
+  companyName: string | null;
+  hasAvatar: boolean;
+  avatarVersion: string;
+  memberSince: string;
+  projects: number;
+}
+
+async function loadProfile(tx: Tx, userId: string): Promise<ProfileDto> {
+  const r = await tx.execute<ProfileDto & Record<string, unknown>>(
+    sql`select u.id as "userId", u.person_id as "personId", u.username, pe.name, pe.email, pe.phone, u.bio,
+          u.home_page as "homePage", pe.job_title as "jobTitle", pe.department, u.global_role::text as "globalRole",
+          (select c.name from company c where c.id = pe.company_id and c.archived_at is null) as "companyName",
+          u.avatar is not null as "hasAvatar", extract(epoch from u.updated_at)::bigint::text as "avatarVersion",
+          u.created_at::date::text as "memberSince",
+          (select count(distinct m.project_id)::int from project_member m join project p on p.id = m.project_id
+            where m.person_id = pe.id and m.archived_at is null and p.archived_at is null and p.status = 'active') as projects
+        from app_user u join person pe on pe.id = u.person_id where u.id = ${userId}`,
+  );
+  if (!r.rows[0]) throw notFound("Usuário");
+  return r.rows[0];
+}
+
+export function getProfile(db: Db, auth: AuthCtx): Promise<ProfileDto> {
+  return withTx(db, dbCtx(auth), (tx) => loadProfile(tx, auth.userId));
+}
+
+/** USR-09: cada um edita o próprio perfil. Nome, cargo, departamento e perfil global seguem com quem mantém Pessoas e Usuários. */
+export function updateProfile(db: Db, auth: AuthCtx, input: ProfileUpdate): Promise<ProfileDto> {
+  const avatar = input.avatar === undefined ? undefined : checkAvatar(input.avatar);
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const u: Partial<typeof appUser.$inferInsert> = {};
+    if (avatar !== undefined) u.avatar = avatar;
+    if (input.bio !== undefined) u.bio = input.bio || null;
+    if (input.homePage !== undefined) u.homePage = input.homePage;
+    if (Object.keys(u).length) await tx.update(appUser).set(u).where(eq(appUser.id, auth.userId));
+    const p: Partial<typeof person.$inferInsert> = {};
+    if (input.email !== undefined) p.email = input.email;
+    if (input.phone !== undefined) p.phone = input.phone || null;
+    if (Object.keys(p).length) {
+      try {
+        await tx.update(person).set(p).where(eq(person.id, auth.personId));
+      } catch (e) {
+        const code = (e as { code?: string; cause?: { code?: string } }).code ?? (e as { cause?: { code?: string } }).cause?.code;
+        if (code === "23505") throw new RuleError(409, "USR-09", "Este e-mail já é de outra pessoa.", ["E-mail diferente"]);
+        throw e;
+      }
+    }
+    return loadProfile(tx, auth.userId);
+  });
+}
+
+/** Foto de qualquer usuário da organização (aparece nos membros e no menu). */
+export function userAvatar(db: Db, auth: AuthCtx, userId: string): Promise<DecodedImage | null> {
+  return withTx(db, dbCtx(auth), async (tx) => {
+    const r = await tx.execute<{ avatar: string | null } & Record<string, unknown>>(
+      sql`select avatar from app_user where id = ${userId}`,
+    );
+    const a = r.rows[0]?.avatar;
+    return a ? decodeImage(a, { code: "USR-09", maxBytes: AVATAR_MAX_BYTES, allowSvg: false, what: "Foto" }) : null;
+  });
+}

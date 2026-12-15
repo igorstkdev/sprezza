@@ -13,7 +13,7 @@
 import { sql } from "drizzle-orm";
 import { PROJECT_PHASE_LABELS, type ProgressInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { resolveAlert } from "./alert-service.js";
@@ -44,7 +44,7 @@ export function recordProgress(db: Db, auth: AuthCtx, projectId: string, taskId:
       ]);
     }
     const allowed =
-      auth.role !== "viewer" && (auth.role === "pmo" || a.isManager || (!!cur.responsible && cur.responsible === auth.personId));
+      auth.role !== "viewer" && (isPmo(auth) || a.isManager || (!!cur.responsible && cur.responsible === auth.personId));
     if (!allowed) {
       throw new RuleError(403, "NUC-01", "Só o Gerente, o PMO e o responsável da tarefa lançam avanço.", [
         "Ser o Gerente do projeto ou o responsável da tarefa",

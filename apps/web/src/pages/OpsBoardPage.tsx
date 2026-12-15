@@ -1,6 +1,7 @@
 // Fatia 11: um Quadro Operacional (§6.2): Kanban, cartão, GUT, conversão em
 // projeto, métricas e configuração. Tudo que é regra (WIP, papel, métricas)
 // vem do servidor; recusas aparecem no BlockedPanel.
+import { isPmoRole } from "@sprezza/shared";
 import { useState, type DragEvent, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -477,7 +478,7 @@ function ConvertDialog({ board, card, onClose }: { board: OpsBoard; card: OpsCar
   const toast = useToast();
   const navigate = useNavigate();
   const { session } = useSession();
-  const isPmo = session?.user.globalRole === "pmo";
+  const isPmo = isPmoRole(session?.user.globalRole ?? "viewer");
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
   const [kind, setKind] = useState<"simple" | "traditional">("simple");
   const [code, setCode] = useState("");

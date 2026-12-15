@@ -31,9 +31,10 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("POST", "/api/auth/login", { username, password });
+      const r = await api<{ user: { homePage?: string | null } }>("POST", "/api/auth/login", { username, password });
       await refresh();
-      navigate("/");
+      // USR-09: cada um escolhe onde o Sprezza abre.
+      navigate(r.user.homePage ?? "/");
     } catch (err) {
       setError(err instanceof ApiError ? err.body : { code: "AUTH", message: t.common.error, missing: [] });
     } finally {

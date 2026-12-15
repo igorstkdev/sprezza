@@ -609,6 +609,17 @@ describe("SCR — horas, burndown e fluxo completo", () => {
     expect(sprints.map((x: { number: number; state: string }) => [x.number, x.state])).toEqual([[2, "closed"], [1, "closed"]]);
     const items = await req(sc.dev, "GET", `${sc.base}/backlog`);
     expect(items.every((i: { status: string }) => i.status === "done")).toBe(true);
+    // Relatório da sprint encerrada (pedido do Igor, 14/12/2026): calculado dos registros.
+    const r1 = await req(sc.dev, "GET", `${sc.base}/sprints/${s1.id}/report`);
+    expect(r1).toMatchObject({
+      number: 1, state: "closed", unit: "points",
+      committed: { items: 2, value: 8 }, done: { items: 1, value: 3 }, returned: { items: 1, value: 5 },
+      velocity: 3, previousAverage: null, dailies: 1, retroActions: { open: 1, done: 0 },
+    });
+    expect(r1.commitmentRate).toBeCloseTo(3 / 8);
+    expect(r1.review.feedback).toBeTruthy();
+    const r2 = await req(sc.dev, "GET", `${sc.base}/sprints/${s2.id}/report`);
+    expect(r2).toMatchObject({ committed: { items: 3, value: 14 }, done: { value: 14 }, velocity: 14, previousAverage: 3, commitmentRate: 1 });
     expect((await req(sc.dev, "GET", `${sc.base}/backlog/${b}`)).history.map((h: { outcome: string }) => h.outcome)).toEqual([
       "returned",
       "done",

@@ -16,7 +16,7 @@ import { approveGate } from "./gate-service.js";
 import { sql } from "drizzle-orm";
 import { CORRECTION_REASON_MIN, type CharterInput, type ProjectPhase, type RequiredRolesInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import { brDate } from "../lib/format.js";
 import { evaluateOverload } from "./allocation-service.js";
@@ -72,7 +72,7 @@ export async function tradReadable(tx: Tx, auth: AuthCtx, projectId: string, loc
 /** Escrita de planejamento: PMO ou Gerente do projeto (Leitor nunca). */
 export async function tradEditable(tx: Tx, auth: AuthCtx, projectId: string, what: string, lock = false): Promise<TradAccess> {
   const a = await tradReadable(tx, auth, projectId, lock);
-  if (auth.role === "pmo" || (auth.role !== "viewer" && a.isManager)) return a;
+  if (isPmo(auth) || (auth.role !== "viewer" && a.isManager)) return a;
   throw new RuleError(403, "NUC-01", `Só o PMO ou o Gerente do projeto ${what}.`, ["Ser o Gerente do projeto"]);
 }
 
@@ -179,7 +179,7 @@ async function loadCharter(tx: Tx, auth: AuthCtx, a: TradAccess, lock = false): 
     ...base,
     missing: charterMissing(base),
     canApprove: !base.approvedAt && a.sponsorPersonId === auth.personId,
-    canEdit: !base.approvedAt && (auth.role === "pmo" || (auth.role !== "viewer" && a.isManager)),
+    canEdit: !base.approvedAt && (isPmo(auth) || (auth.role !== "viewer" && a.isManager)),
   };
 }
 

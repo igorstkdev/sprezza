@@ -142,6 +142,9 @@ function mount(app: FastifyInstance, db: AppDeps["db"], P: string) {
     app.get<SprintP>(P + "/sprints/:sprintId/burndown", (req) =>
       sprint.burndown(db, authOf(req), ref(req), req.params.sprintId),
     );
+    app.get<SprintP>(P + "/sprints/:sprintId/report", (req) =>
+      sprint.sprintReport(db, authOf(req), ref(req), req.params.sprintId),
+    );
 
     // Ações da Retro
     app.post<ActionP>(P + "/retro-actions/:actionId/link", (req) =>

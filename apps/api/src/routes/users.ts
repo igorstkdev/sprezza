@@ -18,9 +18,10 @@ export const userRoutes =
     });
     app.get<IdParams>("/:id", (req) => users.getUserById(db, authOf(req), req.params.id));
     app.get<IdParams>("/:id/history", (req) => users.userHistory(db, authOf(req), req.params.id));
-    app.patch<IdParams>("/:id/role", (req) =>
-      users.changeRole(db, authOf(req), req.params.id, updateRoleSchema.parse(req.body).globalRole),
-    );
+    app.patch<IdParams>("/:id/role", (req) => {
+      const b = updateRoleSchema.parse(req.body);
+      return users.changeRole(db, authOf(req), req.params.id, b.globalRole, b.companyScopeId ?? null);
+    });
     app.post<IdParams>("/:id/deactivate", (req) => users.deactivate(db, authOf(req), req.params.id));
     app.post<IdParams>("/:id/reactivate", (req) => users.reactivate(db, authOf(req), req.params.id));
     app.post<IdParams>("/:id/reset-password", (req) =>

@@ -1,3 +1,4 @@
+import { isPmoRole } from "@sprezza/shared";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { MembersPanel, ProjectHours } from "../components/ProjectPanels";
@@ -27,7 +28,7 @@ export function ScrumProject({ projectId, status = "active" }: { projectId: stri
   const [tab, setTab] = useState<Tab>(aba && TABS.includes(aba) ? aba : "sprint");
   const [roles, setRoles] = useState(false);
   const { session } = useSession();
-  const isPmo = session?.user.globalRole === "pmo";
+  const isPmo = isPmoRole(session?.user.globalRole ?? "viewer");
   const [ending, setEnding] = useState<"close" | "cancel" | null>(null);
   const q = useScrum(projectId);
   const o = q.data;
@@ -101,7 +102,7 @@ export function ScrumProject({ projectId, status = "active" }: { projectId: stri
         ))}
       </div>
       <div role="tabpanel" id={`spanel-${tab}`} aria-labelledby={`stab-${tab}`} className="flex flex-col gap-6">
-        {o && tab === "sprint" && <SprintTab projectId={projectId} overview={o} goImpediments={() => setTab("impediments")} />}
+        {o && tab === "sprint" && <SprintTab projectId={projectId} overview={o} goImpediments={() => setTab("impediments")} projectActive={status === "active"} />}
         {o && tab === "backlog" && <BacklogTab projectId={projectId} overview={o} />}
         {o && tab === "goal" && <GoalDodTab projectId={projectId} overview={o} />}
         {o && tab === "impediments" && <ImpedimentsTab projectId={projectId} overview={o} />}

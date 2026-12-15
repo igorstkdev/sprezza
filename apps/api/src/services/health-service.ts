@@ -13,7 +13,7 @@
 import { sql } from "drizzle-orm";
 import { HEALTH_REASON_MIN, type DeclareHealthInput, type HealthLevel, type WithdrawHealthInput } from "@sprezza/shared";
 import { setAuditTag, withTx, type Db, type Tx } from "../db/client.js";
-import { dbCtx, type AuthCtx } from "../lib/auth-context.js";
+import { isPmo, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { RuleError } from "../lib/errors.js";
 import {
   HEALTH_THRESHOLDS,
@@ -213,7 +213,7 @@ async function assertDeclarer(tx: Tx, auth: AuthCtx, projectId: string): Promise
     const label = a.status === "cancelled" ? "Cancelado" : "Encerrado";
     throw new RuleError(422, "VALIDATION", "A saúde deste projeto está congelada.", [`Projeto ativo (situação atual: ${label})`]);
   }
-  if (auth.role === "pmo") return;
+  if (isPmo(auth)) return;
   let ok = false;
   if (auth.role !== "viewer") {
     if (a.type === "scrum") {

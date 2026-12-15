@@ -141,6 +141,7 @@ export async function resolveSession(db: Db, token: string, ip: string | null): 
       .select({
         personId: appUser.personId,
         role: appUser.globalRole,
+        companyScopeId: appUser.companyScopeId,
         mustChangePassword: appUser.mustChangePassword,
       })
       .from(appUser)
@@ -154,6 +155,7 @@ export async function resolveSession(db: Db, token: string, ip: string | null): 
     orgId: row.org_id,
     personId: user.personId,
     role: user.role,
+    companyScope: user.role === "pmo" ? user.companyScopeId : null,
     mustChangePassword: user.mustChangePassword,
     ip,
   };
