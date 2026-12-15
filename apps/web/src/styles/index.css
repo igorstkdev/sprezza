@@ -51,6 +51,12 @@
 @keyframes sz-swap { from { opacity: 0; transform: rotate(-90deg) scale(0.6); } to { opacity: 1; transform: none; } }
 .sz-swap { animation: sz-swap 250ms cubic-bezier(0.2, 0, 0, 1) both; }
 
+/* Movimento reduzido (Windows com "Efeitos de animação" desligado, por exemplo): tudo para,
+   menos o cronograma da tela de entrada (.sz-motion-ok), que toca uma vez, dura menos de 3 s
+   e não pisca — pedido do Igor (15/12/2026). */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  :not(.sz-motion-ok, .sz-motion-ok *), :not(.sz-motion-ok *)::before, :not(.sz-motion-ok *)::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

@@ -105,7 +105,7 @@ function BrandPanel() {
   return (
     <aside className="hidden lg:flex relative overflow-hidden bg-brand-ink text-on-ink flex-col justify-between p-12">
       <img src="/brand/sprezza-logo-negativo.svg" alt="Sprezza" className="h-16 w-auto self-start -ml-5" />
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-[640px] my-8" aria-hidden>
+      <svg viewBox={`0 0 ${width} ${height}`} className="sz-motion-ok w-full max-w-[640px] my-8" aria-hidden>
         {/* Grade das semanas */}
         {Array.from({ length: g.weeks + 1 }, (_, w) => (
           <line key={`v${w}`} x1={X(w)} x2={X(w)} y1={g.top - 26} y2={height - 8} stroke="rgba(255,255,255,0.08)" strokeWidth="1"
