@@ -164,10 +164,10 @@ export function GeneralSettings() {
               {previewLogo ? <img src={previewLogo} alt="" className="h-9 max-w-[110px] object-contain" />
                 : <span className="max-w-[110px] text-label font-bold text-on-ink line-clamp-2">{name}</span>}
               <span className="h-8 w-px bg-on-ink/25" aria-hidden />
-              <img src="/brand/sprezza-logo-negativo.svg" alt="" className="h-8 -ml-2" />
+              <img src="/brand/sprezza-logo-negativo.svg" alt="" className="h-10 -ml-2.5" />
             </div>
           ) : (
-            <img src="/brand/sprezza-logo-negativo.svg" alt="" className="h-11 -ml-3" />
+            <img src="/brand/sprezza-logo-negativo.svg" alt="" className="h-14 -ml-4" />
           )}
           <div className="mt-5 flex flex-col gap-1.5" aria-hidden>
             {[0.9, 0.6, 0.75].map((w, i) => (

@@ -10,6 +10,7 @@ import {
 } from "@sprezza/shared";
 import { authOf, type AppDeps } from "../app.js";
 import * as svc from "../services/portfolio-service.js";
+import { getKpis } from "../services/kpi-service.js";
 
 type Id = { Params: { id: string } };
 
@@ -42,6 +43,8 @@ export const dashboardRoutes =
   ({ db }: AppDeps): FastifyPluginAsync =>
   async (app) => {
     app.get("/dashboard", (req) => svc.getDashboard(db, authOf(req), dashboardFilterSchema.parse(req.query ?? {})));
+    // Pedido do Igor (15/12/2026): Painel de KPIs; o /dashboard segue como o Relatório.
+    app.get("/kpis", (req) => getKpis(db, authOf(req), dashboardFilterSchema.parse(req.query ?? {})));
   };
 
 /** Prefixo /api/projects. */

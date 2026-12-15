@@ -46,7 +46,7 @@ export function BrandBlock() {
   const logo = company?.hasLogo ? companyLogoUrl(company) : b?.hasLogo ? orgLogoUrl(b) : null;
   const label = company?.name ?? b?.name ?? "";
   if (!colab) {
-    return <img src="/brand/sprezza-logo-negativo.svg" alt="Sprezza" className="h-11 w-auto -ml-3" />;
+    return <img src="/brand/sprezza-logo-negativo.svg" alt="Sprezza" className="h-14 w-auto -ml-4" />;
   }
   return (
     <div className="flex items-center gap-3 min-w-0" title={label}>
@@ -56,7 +56,7 @@ export function BrandBlock() {
         <span className="max-w-[96px] text-label font-bold leading-tight text-on-ink line-clamp-2">{label}</span>
       )}
       <span className="h-8 w-px bg-on-ink/25" aria-hidden />
-      <img src="/brand/sprezza-logo-negativo.svg" alt={t.app.name} className="h-8 w-auto -ml-2" />
+      <img src="/brand/sprezza-logo-negativo.svg" alt={t.app.name} className="h-10 w-auto -ml-2.5" />
     </div>
   );
 }

@@ -72,6 +72,8 @@ test("§11.2 Admin vê a licença e instala uma nova pela tela", async ({ page }
 test("§11.2 Admin faz um backup manual e o vê na lista", async ({ page }) => {
   await apiLogin(page, USERS.admin);
   await page.goto("/backups");
+  // Conta só depois de a lista carregar (antes contava 0 e falhava quando já havia backups).
+  await page.waitForLoadState("networkidle");
   const rows = page.getByTestId("backup-row");
   const before = await rows.count();
   await page.getByTestId("backup-create").click();

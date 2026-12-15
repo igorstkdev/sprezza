@@ -2,7 +2,7 @@
 // depois de encerrada. Todos os números vêm calculados do servidor (indicador nunca é digitado).
 import { useQuery } from "@tanstack/react-query";
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { CheckCircle2, CornerDownLeft, PlusCircle, Target } from "lucide-react";
+import { CheckCircle2, Clock, CornerDownLeft, Hourglass, PlusCircle, Target } from "lucide-react";
 import { api } from "../../lib/api";
 import { asRuleError, fmtNum } from "../../lib/format";
 import { scrumUrl } from "../../lib/scrum";
@@ -20,6 +20,8 @@ export interface SprintReport {
   committed: { items: number; value: number };
   added: { items: number; value: number };
   done: { items: number; value: number };
+  doneLate: { items: number; value: number };
+  remainingAtEnd: number | null;
   returned: { items: number; value: number };
   commitmentRate: number | null;
   velocity: number | null;
@@ -64,7 +66,9 @@ export function SprintReportPanel({ projectId, sprintId }: { projectId: string; 
           <ul className="m-0 p-0 list-none grid grid-cols-2 gap-3">
             {[
               { Icon: Target, label: s.committed, v: val(r.committed) },
-              { Icon: CheckCircle2, label: s.delivered, v: val(r.done) },
+              { Icon: CheckCircle2, label: s.delivered, v: val({ items: r.done.items - r.doneLate.items, value: r.done.value - r.doneLate.value }) },
+              ...(r.remainingAtEnd !== null ? [{ Icon: Hourglass, label: s.remainingAtEnd, v: r.unit === "items" ? s.items(r.remainingAtEnd) : `${num(r.remainingAtEnd)}${unit}` }] : []),
+              ...(r.doneLate.items > 0 ? [{ Icon: Clock, label: s.doneLate, v: val(r.doneLate) }] : []),
               { Icon: CornerDownLeft, label: s.returned, v: val(r.returned) },
               { Icon: PlusCircle, label: s.added, v: val(r.added) },
             ].map(({ Icon, label, v }) => (
@@ -87,6 +91,7 @@ export function SprintReportPanel({ projectId, sprintId }: { projectId: string; 
               </span>
               <span className="basis-full text-caption text-text-muted">
                 {r.previousAverage === null ? s.firstSprint : s.vsAverage(num(Math.round(r.previousAverage * 10) / 10))}
+                {r.doneLate.items > 0 && r.unit !== "items" ? ` ${s.velocityLate(num(r.doneLate.value))}` : ""}
               </span>
             </div>
           )}

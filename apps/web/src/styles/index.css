@@ -28,6 +28,12 @@
 @keyframes sz-draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
 .sz-grow { animation: sz-grow 700ms cubic-bezier(0.2, 0, 0, 1) both; }
 .sz-draw { stroke-dasharray: 400; animation: sz-draw 900ms cubic-bezier(0.2, 0, 0, 1) both; }
+@keyframes sz-fade { from { opacity: 0; } to { opacity: 1; } }
+.sz-fade { animation: sz-fade 500ms ease-out both; }
+@keyframes sz-pop-in { 0% { transform: scale(0); opacity: 0; } 70% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+.sz-pop-in { animation: sz-pop-in 450ms cubic-bezier(0.2, 0, 0, 1) both; transform-box: view-box; }
+@keyframes sz-sweep { from { transform: translateX(var(--sz-sweep-from, -200px)); opacity: 0; } 15% { opacity: 1; } to { transform: none; opacity: 1; } }
+.sz-sweep { animation: sz-sweep 1400ms cubic-bezier(0.2, 0, 0, 1) both; }
 
 /* Menus suspensos e paleta de busca: abrem a partir do gatilho. */
 @keyframes sz-pop { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }

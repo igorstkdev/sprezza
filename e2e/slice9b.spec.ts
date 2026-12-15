@@ -63,8 +63,9 @@ test("§8.3 o Painel do PMO responde as quatro perguntas, nesta ordem", async ({
   await apiCall(page, "POST", `/api/projects/${p.id}/members`, { personId: colab, role: "member", allocationPct: 150 });
 
   await apiLogin(page, USERS.pmo);
-  await page.goto("/painel");
-  await expect(page.getByRole("heading", { name: "Painel", exact: true })).toBeVisible();
+  // 15/12/2026: as quatro perguntas (§8.3) ficaram no Relatório; o Painel virou KPIs em gráficos.
+  await page.goto("/relatorio");
+  await expect(page.getByRole("heading", { name: "Relatório", exact: true })).toBeVisible();
   const titles = ["Quando termina?", "Quanto vai custar?", "O que ameaça?", "Quem está sobrecarregado?"];
   const tops: number[] = [];
   for (const name of titles) {
@@ -85,6 +86,13 @@ test("§8.3 o Painel do PMO responde as quatro perguntas, nesta ordem", async ({
   await expect(page.getByText("Fornecedor único E2E")).toHaveCount(0);
   await page.getByRole("button", { name: "Limpar filtros" }).click();
   await expect(page.getByText("Fornecedor único E2E")).toBeVisible();
+  // Painel de KPIs: os quatro grupos, com o filtro escolhido no Relatório mantido.
+  await page.goto("/painel");
+  await expect(page.getByRole("heading", { name: "Painel", exact: true })).toBeVisible();
+  for (const g of ["Saúde e prazo", "Custo", "Entrega ágil", "Operação e equipe"]) {
+    await expect(page.getByRole("heading", { name: g, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("heading", { name: "Saúde dos projetos ativos" })).toBeVisible();
 });
 
 test("§3 o PO não encerra sem lição e cancela o projeto Scrum com justificativa; §8.5 previsão pede 3 sprints", async ({ page }) => {

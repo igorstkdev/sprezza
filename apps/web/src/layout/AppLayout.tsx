@@ -3,7 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
-  Bell, BellRing, ChevronUp, Clock, Kanban, Layers, LayoutDashboard, FolderKanban, House, LogOut, Settings, UserCog,
+  Bell, BellRing, ChevronUp, FileBarChart, Clock, Kanban, Layers, LayoutDashboard, FolderKanban, House, LogOut, Settings, UserCog,
   UserRound, Users, Wallet, Menu, X, type LucideIcon,
 } from "lucide-react";
 import type { Capability, Theme } from "@sprezza/shared";
@@ -77,6 +77,7 @@ export function AppLayout() {
       entries: [
         { to: "/", label: t.nav.home, Icon: House, motion: "lift", end: true },
         { to: "/painel", label: t.nav.dashboard, Icon: LayoutDashboard, motion: "pop", show: can("viewDashboard") },
+        { to: "/relatorio", label: t.nav.report, Icon: FileBarChart, motion: "lift", show: can("viewDashboard") },
         { to: "/projetos", label: t.nav.projects, Icon: FolderKanban, motion: "lift" },
         { to: "/quadros", label: t.nav.opsBoards, Icon: Kanban, motion: "nudge" },
         { to: "/horas", label: t.nav.myHours, Icon: Clock, motion: "spin" },

@@ -204,3 +204,38 @@ export function useCancelScrumProject(projectId: string) {
     onSuccess: () => qc.invalidateQueries(),
   });
 }
+
+// ---------------------------------------------------------------- Painel de KPIs (15/12/2026)
+
+export interface Kpis {
+  health: { green: number; amber: number; red: number; n_a: number; total: number };
+  schedule: {
+    withForecast: number;
+    onTime: number;
+    onTimeRate: number | null;
+    averageDelay: number | null;
+    worst: { projectId: string; code: string; name: string; type: string; days: number }[];
+  };
+  cost: { projects: number; cpi: number | null; spi: number | null; bac: number; eac: number | null; ac: number; ev: number; trend: { weekStart: string; cpi: number | null; spi: number | null }[] };
+  agile: {
+    projects: {
+      projectId: string;
+      code: string;
+      name: string;
+      unit: "points" | "hours" | "items";
+      sprints: { number: number; velocity: number; commitmentRate: number | null }[];
+      averageCommitment: number | null;
+      forecast: { p50: string | null; p85: string | null } | null;
+    }[];
+  };
+  operations: {
+    boards: { boardId: string; name: string; leadAverage: number | null; leadP85: number | null; wip: number; throughput: { weekStart: string; count: number }[] }[];
+    capacity: { people: number; overloaded: number; averageLoad: number | null };
+    adherence: number | null;
+  };
+}
+
+export function useKpis(filter: DashboardFilter) {
+  const qs = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
+  return useQuery({ queryKey: ["kpis", qs], queryFn: () => api<Kpis>("GET", `/api/portfolio/kpis${qs ? `?${qs}` : ""}`) });
+}

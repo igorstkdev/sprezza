@@ -161,16 +161,26 @@ export async function loadDemo(opts: {
     const b2b = { id: ref.b2b };
     const evt = { id: ref.evt };
     const board = { id: ref.board };
-  // Burndown das sprints encerradas dia a dia: datas recuadas como no uso real.
+  // Burndown das sprints encerradas dia a dia: datas recuadas como no uso real, sempre a
+  // partir das datas da própria sprint (numa demonstração antiga elas não são as de hoje).
   await inOrg(async (c) => {
     await c.query("set local session_replication_role = replica");
-    const doneOn: [string, number][] = [[ids[0]!, -27], [ids[1]!, -21], [ids[2]!, -17], [ids[3]!, -10], [ids[5]!, -6]];
-    for (const [id, off] of doneOn) {
-      await c.query("update backlog_item set done_at = $2::timestamptz where id = $1", [id, `${day(off)} 16:00:00-03`]);
+    const sp = await c.query<{ id: string; start: string; end: string }>(
+      "select id, start_date::text as start, end_date::text as end from sprint where id = any($1)", [[s1, s2]]);
+    const dates = new Map(sp.rows.map((r) => [r.id, r]));
+    const d1 = dates.get(s1)!;
+    const d2 = dates.get(s2)!;
+    // Sprint 1: os 3 itens dentro da sprint; Sprint 2: 2 itens, o modo offline voltou ao backlog.
+    const doneOn: [string, string][] = [
+      [ids[0]!, dayFrom(d1.start, 2)], [ids[1]!, dayFrom(d1.start, 8)], [ids[2]!, dayFrom(d1.start, 12)],
+      [ids[3]!, dayFrom(d2.start, 5)], [ids[5]!, dayFrom(d2.start, 9)],
+    ];
+    for (const [id, d] of doneOn) {
+      if (id) await c.query("update backlog_item set done_at = $2::timestamptz where id = $1", [id, `${d} 16:00:00-03`]);
     }
-    for (const [sid, start, end] of [[s1, -29, -16], [s2, -15, -2]] as [string, number, number][]) {
-      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [sid, `${day(start)} 08:00:00-03`]);
-      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [sid, `${day(start)} 09:00:00-03`, `${day(end)} 18:00:00-03`]);
+    for (const d of [d1, d2]) {
+      await c.query("update sprint_item set added_at = $2::timestamptz where sprint_id = $1", [d.id, `${d.start} 08:00:00-03`]);
+      await c.query("update sprint set started_at = $2::timestamptz, closed_at = $3::timestamptz where id = $1", [d.id, `${d.start} 09:00:00-03`, `${d.end} 18:00:00-03`]);
     }
   });
 

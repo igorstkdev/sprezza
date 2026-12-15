@@ -616,7 +616,11 @@ describe("SCR — horas, burndown e fluxo completo", () => {
       committed: { items: 2, value: 8 }, done: { items: 1, value: 3 }, returned: { items: 1, value: 5 },
       velocity: 3, previousAverage: null, dailies: 1, retroActions: { open: 1, done: 0 },
     });
-    expect(r1.commitmentRate).toBeCloseTo(3 / 8);
+    // O item A ficou Feito depois do término (a sprint terminou há 14 dias): conta na velocity,
+    // não no compromisso, igual ao burndown, que termina com os 8 pontos em aberto.
+    expect(r1.doneLate).toEqual({ items: 1, value: 3 });
+    expect(r1.commitmentRate).toBe(0);
+    expect(r1.remainingAtEnd).toBe(8);
     expect(r1.review.feedback).toBeTruthy();
     const r2 = await req(sc.dev, "GET", `${sc.base}/sprints/${s2.id}/report`);
     expect(r2).toMatchObject({ committed: { items: 3, value: 14 }, done: { value: 14 }, velocity: 14, previousAverage: 3, commitmentRate: 1 });

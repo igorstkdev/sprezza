@@ -35,9 +35,29 @@ describe("Demonstração", () => {
       if (sp.number === 1) expect(rep.burndown.days.map((d: { remaining: number }) => d.remaining).slice(-1)[0]).toBe(0);
     }
     expect(velocities).toEqual([18, 16, 21, 24, 20]);
+    // DEMO-APP: as sprints encerradas fecham coerentes (burndown no fim = compromisso não cumprido).
+    const app = list.find((p) => p.code === "DEMO-APP")!;
+    const appSprints = (await s.call(pmo, "GET", `/api/projects/${app.id}/scrum/sprints`)).json() as { id: string; number: number; state: string }[];
+    for (const sp of appSprints.filter((x) => x.state === "closed")) {
+      const rep = (await s.call(pmo, "GET", `/api/projects/${app.id}/scrum/sprints/${sp.id}/report`)).json();
+      expect(rep.doneLate.value).toBe(0);
+      expect(rep.remainingAtEnd).toBeCloseTo(rep.committed.value * (1 - rep.commitmentRate));
+    }
     const erp = list.find((p) => p.code === "DEMO-ERP")!;
     const evm = (await s.call(pmo, "GET", `/api/projects/${erp.id}/evm`)).json();
     expect(Number(evm.ac ?? evm.current?.ac ?? 0)).toBeGreaterThan(0);
+    // Painel de KPIs (15/12/2026): números do servidor, coerentes com o Relatório e os relatórios de sprint.
+    const k = (await s.call(pmo, "GET", "/api/portfolio/kpis")).json();
+    expect(k.health.total).toBe(4);
+    expect(k.health.green + k.health.amber + k.health.red + k.health.n_a).toBe(4);
+    expect(k.cost.projects).toBe(2);
+    expect(k.cost.cpi).toBeGreaterThan(0);
+    const appKpi = k.agile.projects.find((x: { code: string }) => x.code === "DEMO-APP");
+    expect(appKpi.sprints.map((x: { velocity: number; commitmentRate: number }) => [x.velocity, x.commitmentRate])).toEqual([[16, 1], [8, 0.5]]);
+    expect(k.operations.boards.map((b: { name: string }) => b.name)).toEqual(["Service Desk de TI"]);
+    expect(k.operations.boards[0].wip).toBeGreaterThan(0);
+    const colabKpi = await s.login({ username: "tiago.dev", password: DEMO_PASSWORD });
+    expect((await s.call(colabKpi, "GET", "/api/portfolio/kpis")).statusCode).toBe(403);
     // carregar de novo é recusado
     const { pool: p2, db: d2 } = createDb(inject("dbAppUrl"));
     try {

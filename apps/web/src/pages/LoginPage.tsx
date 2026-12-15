@@ -72,51 +72,92 @@ export function LoginPage() {
 }
 
 /**
- * Lado da marca: o traço da logo vira um cronograma. Barras em pílula ligadas por curvas,
- * como tarefas com dependência; é o único movimento da tela (respeita reduced-motion).
+ * Lado da marca (pedido do Igor, 15/12/2026): um cronograma de Gantt se monta uma vez —
+ * grade das semanas, barras crescendo em sequência, dependências desenhadas, avanço
+ * preenchendo, o marco e a linha de hoje. Sem repetição; respeita reduced-motion.
  */
+const GANTT = {
+  left: 24,
+  top: 44,
+  week: 72,
+  row: 50,
+  weeks: 8,
+  rows: [
+    { start: 0, len: 2, done: 1, brand: false },
+    { start: 1.5, len: 2.5, done: 0.8, brand: true },
+    { start: 3.5, len: 1.5, done: 0.6, brand: false },
+    { start: 3.5, len: 2.5, done: 0.3, brand: false },
+    { start: 5.5, len: 2, done: 0, brand: true },
+  ],
+  deps: [[0, 1], [1, 2], [1, 3], [3, 4]] as [number, number][],
+  today: 4.2,
+};
+
 function BrandPanel() {
-  const bars = [
-    { x: 40, y: 40, w: 220, c: "#FFFFFF" },
-    { x: 150, y: 120, w: 260, c: "var(--brand)" },
-    { x: 330, y: 200, w: 170, c: "#FFFFFF" },
-    { x: 240, y: 280, w: 230, c: "#FFFFFF" },
-    { x: 420, y: 360, w: 150, c: "var(--brand)" },
-  ];
+  const g = GANTT;
+  const X = (w: number) => g.left + w * g.week;
+  const Y = (r: number) => g.top + r * g.row;
+  const barH = 24;
+  const width = X(g.weeks) + 24;
+  const height = Y(g.rows.length) + 30;
+  const barDelay = (i: number) => 500 + i * 260;
+  const after = barDelay(g.rows.length - 1) + 600;
   return (
     <aside className="hidden lg:flex relative overflow-hidden bg-brand-ink text-on-ink flex-col justify-between p-12">
-      <img src="/brand/sprezza-logo-negativo.svg" alt="Sprezza" className="h-12 w-auto self-start -ml-4" />
-      <svg viewBox="0 0 620 420" className="w-full max-w-[620px] my-10" aria-hidden>
-        {bars.slice(1).map((b, i) => {
-          const a = bars[i]!;
-          const x1 = a.x + a.w;
-          const y1 = a.y + 14;
+      <img src="/brand/sprezza-logo-negativo.svg" alt="Sprezza" className="h-16 w-auto self-start -ml-5" />
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full max-w-[640px] my-8" aria-hidden>
+        {/* Grade das semanas */}
+        {Array.from({ length: g.weeks + 1 }, (_, w) => (
+          <line key={`v${w}`} x1={X(w)} x2={X(w)} y1={g.top - 26} y2={height - 8} stroke="rgba(255,255,255,0.08)" strokeWidth="1"
+            className="sz-fade" style={{ animationDelay: `${w * 40}ms` }} />
+        ))}
+        {Array.from({ length: g.weeks }, (_, w) => (
+          <text key={`t${w}`} x={X(w) + g.week / 2} y={g.top - 14} textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.45)"
+            fontFamily="var(--sz-font-mono)" className="sz-fade" style={{ animationDelay: `${120 + w * 40}ms` }}>
+            S{w + 1}
+          </text>
+        ))}
+        {/* Dependências: do fim de uma barra ao começo da seguinte */}
+        {g.deps.map(([a, b], i) => {
+          const ra = g.rows[a]!;
+          const rb = g.rows[b]!;
+          const x1 = X(ra.start + ra.len) - 6;
+          const y1 = Y(a) + barH / 2;
+          const x2 = X(rb.start) + 6;
+          const y2 = Y(b) + barH / 2;
           return (
-            <path
-              key={`l${i}`}
-              d={`M ${x1 - 14} ${y1} C ${x1 + 40} ${y1}, ${b.x - 40} ${b.y + 14}, ${b.x + 14} ${b.y + 14}`}
-              fill="none"
-              stroke="rgba(255,255,255,0.35)"
-              strokeWidth="3"
-              strokeLinecap="round"
-              className="sz-draw"
-              style={{ animationDelay: `${300 + i * 180}ms` }}
-            />
+            <path key={`d${i}`} d={`M ${x1} ${y1} C ${x1 + 34} ${y1}, ${x2 - 34} ${y2}, ${x2} ${y2}`} fill="none"
+              stroke="rgba(255,255,255,0.35)" strokeWidth="2" strokeLinecap="round" className="sz-draw"
+              style={{ animationDelay: `${barDelay(b) - 120}ms` }} />
           );
         })}
-        {bars.map((b, i) => (
-          <rect
-            key={i}
-            x={b.x}
-            y={b.y}
-            width={b.w}
-            height={28}
-            rx={14}
-            fill={b.c}
-            className="sz-grow"
-            style={{ animationDelay: `${i * 180}ms`, transformOrigin: `${b.x}px ${b.y}px` }}
-          />
-        ))}
+        {/* Barras: o planejado cresce, depois o avanço preenche */}
+        {g.rows.map((r, i) => {
+          const x = X(r.start);
+          const w = r.len * g.week;
+          const y = Y(i);
+          return (
+            <g key={`b${i}`}>
+              <rect x={x} y={y} width={w} height={barH} rx={barH / 2} fill={r.brand ? "rgba(16,185,129,0.28)" : "rgba(255,255,255,0.22)"}
+                className="sz-grow" style={{ animationDelay: `${barDelay(i)}ms`, transformOrigin: `${x}px ${y}px` }} />
+              {r.done > 0 && (
+                <rect x={x} y={y} width={w * r.done} height={barH} rx={barH / 2} fill={r.brand ? "var(--brand)" : "#FFFFFF"}
+                  className="sz-grow" style={{ animationDelay: `${after + i * 140}ms`, animationDuration: "900ms", transformOrigin: `${x}px ${y}px` }} />
+              )}
+            </g>
+          );
+        })}
+        {/* Marco no fim do cronograma */}
+        <g className="sz-pop-in" style={{ animationDelay: `${after + 700}ms`, transformOrigin: `${X(7.5) + 22}px ${Y(4) + barH / 2}px` }}>
+          <rect x={X(7.5) + 14} y={Y(4) + barH / 2 - 8} width="16" height="16" rx="3" fill="var(--brand)"
+            transform={`rotate(45 ${X(7.5) + 22} ${Y(4) + barH / 2})`} />
+        </g>
+        {/* Linha de hoje desliza até o lugar */}
+        <g className="sz-sweep" style={{ animationDelay: `${after + 300}ms`, ["--sz-sweep-from" as string]: `${-(X(g.today) - g.left)}px` }}>
+          <line x1={X(g.today)} x2={X(g.today)} y1={g.top - 30} y2={height - 6} stroke="var(--brand)" strokeWidth="2" strokeDasharray="4 4" />
+          <rect x={X(g.today) - 22} y={g.top - 44} width="44" height="18" rx="9" fill="var(--brand)" />
+          <text x={X(g.today)} y={g.top - 31} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--brand-ink)">Hoje</text>
+        </g>
       </svg>
       <div className="flex flex-col gap-5 max-w-[46ch]">
         <p className="m-0 text-[30px] leading-[38px] font-bold tracking-[-0.025em]">{t.ui.login.tagline}</p>

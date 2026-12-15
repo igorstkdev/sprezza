@@ -29,9 +29,25 @@ function ProjectLink({ id, code, name }: { id: string; code: string; name: strin
   );
 }
 
-export function DashboardPage() {
-  const [filter, setFilter] = useState<DashboardFilter>({});
-  const dash = useDashboard(filter);
+/** Filtros comuns ao Painel e ao Relatório (a escolha vale para os dois durante a sessão). */
+export function useSharedFilter() {
+  const [filter, setFilterState] = useState<DashboardFilter>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("sprezza-dash-filter") ?? "{}") as DashboardFilter;
+    } catch {
+      return {};
+    }
+  });
+  const setFilter = (f: DashboardFilter | ((x: DashboardFilter) => DashboardFilter)) =>
+    setFilterState((cur) => {
+      const next = typeof f === "function" ? f(cur) : f;
+      sessionStorage.setItem("sprezza-dash-filter", JSON.stringify(next));
+      return next;
+    });
+  return [filter, setFilter] as const;
+}
+
+export function DashboardFilterBar({ filter, setFilter }: { filter: DashboardFilter; setFilter: ReturnType<typeof useSharedFilter>[1] }) {
   const base = useDashboard({});
   const portfolios = usePortfolios();
   const programs = usePrograms();
@@ -59,8 +75,6 @@ export function DashboardPage() {
   const opts = (items: { value: string; label: string }[]) => [{ value: "", label: d.all }, ...items];
 
   return (
-    <>
-      <PageHeader title={d.title} subtitle={d.subtitle} />
       <div role="group" aria-label={d.filtersLabel} className="bg-surface border border-border rounded-lg px-5 py-4 flex flex-wrap items-end gap-4">
         <SelectField
           label={t.dashboardV3.project}
@@ -116,6 +130,16 @@ export function DashboardPage() {
           {d.clear}
         </Button>
       </div>
+  );
+}
+
+export function ReportPage() {
+  const [filter, setFilter] = useSharedFilter();
+  const dash = useDashboard(filter);
+  return (
+    <>
+      <PageHeader title={d.title} subtitle={d.subtitle} />
+      <DashboardFilterBar filter={filter} setFilter={setFilter} />
 
       {dash.error && <BlockedPanel error={asRuleError(dash.error)} />}
       {dash.isLoading && <p className="m-0 text-text-muted">{d.loading}</p>}

@@ -79,12 +79,18 @@ const KINDS = ["simple", "traditional", "hybrid", "scrum"] as const;
 
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { can } = useSession();
+  const { can, session } = useSession();
   const [creating, setCreating] = useState(false);
+  // Pedido do Igor (15/12/2026): a escolha fica guardada para o usuário neste navegador.
+  const closedKey = `sprezza-projects-closed:${session?.user.id ?? ""}`;
   const [view, setView] = useState<ViewMode>(() => (localStorage.getItem("sprezza-projects-view") === "list" ? "list" : "panels"));
   const [kind, setKind] = useState<(typeof KINDS)[number] | "all">("all");
   const [query, setQuery] = useState("");
-  const [showClosed, setShowClosed] = useState(false);
+  const [showClosed, setShowClosedState] = useState(() => localStorage.getItem(closedKey) === "1");
+  const setShowClosed = (v: boolean) => {
+    setShowClosedState(v);
+    localStorage.setItem(closedKey, v ? "1" : "0");
+  };
   const cols = useMemo(() => columns((id) => navigate(`/projetos/${id}`)), [navigate]);
   const q = useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("GET", "/api/projects") });
   const all = q.data ?? [];

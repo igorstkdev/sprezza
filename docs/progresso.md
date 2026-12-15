@@ -56,6 +56,14 @@ Decisões do Igor nesta rodada: perfil novo **Proprietário**; **empresas dentro
 - Testes: `GRP.rules.test.ts` (16: USR-08, USR-09, GRP-01 a 05, CFG-01/02, busca), relatório da sprint no fluxo completo do `SCR.rules`, demonstração em `DEMO.test.ts`.
 - Pendências: `docs/spec/` não cita Proprietário, empresas, configurações nem as regras USR-08/09, GRP e CFG (não mexi sem pedido); IPs no certificado mudam se o servidor trocar de IP (o nome da máquina continua valendo); Firefox usa a própria lista de confiança.
 
+## Ajustes de 15/12/2026 (pedido do Igor, versão 1.2.0, instalada na máquina do Igor)
+
+- **Resultado da sprint coerente com o burndown:** cumprido = Feito até o término da sprint (mesma régua do burndown). O que ficou pronto depois e foi apresentado na Review conta na velocity, mas aparece à parte ("Feito após o término"); o relatório traz também "Restante no término" (último dia do burndown). Causa do caso relatado: ao completar a demonstração antiga (1.1.1), as datas de conclusão do DEMO-APP foram calculadas a partir de hoje e não das datas da sprint; corrigido no cenário (datas a partir do início de cada sprint) e nos dados da instalação do Igor.
+- **Burndown colorido:** o restante fica vermelho acima do ideal, verde abaixo e azul igual (cada trecho com a cor do dia em que termina); legenda própria.
+- "Mostrar encerrados e cancelados" em Projetos fica guardado por usuário no navegador.
+- Logo do Sprezza maior no menu e na entrada; a entrada mostra um Gantt que se monta (semanas, barras, dependências, avanço, marco e linha de hoje).
+- **Painel × Relatório:** o antigo Painel do PMO (§8.3, as quatro perguntas em tabelas) virou **Relatório** (`/relatorio`). O **Painel** (`/painel`) mostra KPIs em gráficos, com os quatro grupos escolhidos pelo Igor: saúde e prazo (rosca da saúde, % no prazo, atraso médio, 5 mais atrasados), custo (CPI e SPI do portfólio = ΣEV/ΣAC e ΣEV/ΣPV, com as faixas da §8.1; orçamento × EAC × AC; CPI/SPI por semana das fotos do EVM), entrega ágil (velocity e compromisso cumprido das últimas 6 sprints por projeto Scrum, previsão P50/P85) e operação e equipe (ocupação média da semana, pessoas acima de 100%, aderência média, lead time e vazão de cada quadro). Calculado em `GET /api/portfolio/kpis` (`kpi-service.ts`), com os mesmos filtros e a mesma visibilidade do Relatório; os filtros valem para as duas telas durante a sessão.
+
 ## Fatia 1 — o que foi feito
 
 - **Monorepo** pnpm: `apps/api` (Fastify + Drizzle), `apps/web` (React + Vite + Tailwind v4), `packages/shared` (enums, códigos de regra, matriz de permissões, schemas Zod). TypeScript 6 (o typescript-eslint ainda não aceita o 7).
