@@ -17,3 +17,10 @@ sprezza-license-private.pem
 !apps/api/dev-license/sprezza-license-private.pem
 installer/staging/
 installer/out/
+# Segurança (antes de publicar): certificados, backups, licenças de clientes e reservas do Git
+*.pfx
+*.p12
+*.cer
+*.dump
+*.lic
+*.bundle
