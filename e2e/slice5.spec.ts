@@ -42,8 +42,8 @@ async function login(page: Page, username: string) {
 }
 
 async function openProject(page: Page) {
-  await page.getByRole("link", { name: "Projetos" }).click();
-  await page.getByRole("row", { name: new RegExp(CODE) }).getByRole("button").first().click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
+  await page.getByTestId("project-panels").getByRole("link", { name: new RegExp(CODE) }).first().click();
   await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
 }
 
@@ -86,7 +86,7 @@ const tasks: Record<string, string> = {};
 
 test("TRD-01 Gestor cria o Tradicional e a patrocinadora aprova o TAP; o Gestor avança para o Planejamento", async ({ page }) => {
   await login(page, USERS.gestor);
-  await page.getByRole("link", { name: "Projetos" }).click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
   await page.getByRole("button", { name: "Novo projeto" }).click();
   const create = page.getByRole("dialog", { name: "Novo projeto" });
   await create.getByText("Tradicional", { exact: true }).click();

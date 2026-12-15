@@ -1515,7 +1515,9 @@ export const opsBoard = pgTable("ops_board", {
   name: text("name").notNull(),
   department: text("department"),
   wipEnforced: boolean("wip_enforced").notNull().default(false),
-});
+  /** Pedido do Igor (14/12/2026): quadro vinculado a um projeto ou independente (OPS-08). */
+  projectId: uuid("project_id").references(() => project.id),
+}, (t) => [index("ops_board_project_idx").on(t.projectId)]);
 
 /** Papel no quadro (OPS-07). Decisão do Igor (10/12/2026): tabela nova, fora da spec 13. */
 export const opsBoardMember = pgTable(

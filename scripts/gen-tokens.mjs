@@ -46,7 +46,7 @@ ${colors.map((c) => `  --color-${c.name}: var(--${c.name});`).join("\n")}
   --radius-*: initial;
 ${t.radius.tokens.map((r) => `  --${r.name}: ${r.value};`).join("\n")}
   --shadow-*: initial;
-  --shadow-float: ${t.shadow.tokens[0].value};
+${t.shadow.tokens.map((x) => `  --${x.name}: ${x.value};`).join("\n")}
   --text-*: initial;
 ${t.type.groups.flatMap((g) => g.styles).map((s) => `  --text-${s.name}: ${s.fontSize};\n  --text-${s.name}--line-height: ${s.lineHeight};\n  --text-${s.name}--font-weight: ${s.fontWeight};`).join("\n")}
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);

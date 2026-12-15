@@ -4,6 +4,7 @@
 @import "@fontsource/geist/400.css";
 @import "@fontsource/geist/500.css";
 @import "@fontsource/geist/600.css";
+@import "@fontsource/geist/700.css";
 @import "@fontsource/geist-mono/400.css";
 @import "@fontsource/geist-mono/500.css";
 
@@ -21,6 +22,12 @@
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .num { font-family: var(--sz-font-mono); font-variant-numeric: tabular-nums; }
 }
+
+/* Tela de entrada: o cronograma da marca se desenha uma vez. */
+@keyframes sz-grow { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+@keyframes sz-draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+.sz-grow { animation: sz-grow 700ms cubic-bezier(0.2, 0, 0, 1) both; }
+.sz-draw { stroke-dasharray: 400; animation: sz-draw 900ms cubic-bezier(0.2, 0, 0, 1) both; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

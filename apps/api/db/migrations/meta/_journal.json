@@ -239,6 +239,13 @@
       "when": 1796951659953,
       "tag": "0033_fatia12_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797292042480,
+      "tag": "0034_fatia13_quadro_projeto",
+      "breakpoints": true
     }
   ]
 }

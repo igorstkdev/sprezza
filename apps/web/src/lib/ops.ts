@@ -12,6 +12,13 @@ export interface OpsBoardSummary {
   wipEffective: boolean;
   myRole: OpsBoardRole | null;
   cardCount: number;
+  /** OPS-08: projeto vinculado, ou null para quadro independente. */
+  project: LinkedProject | null;
+}
+export interface LinkedProject {
+  id: string;
+  code: string;
+  name: string;
 }
 export interface OpsCard {
   id: string;
@@ -52,6 +59,7 @@ export interface OpsBoard {
   name: string;
   department: string | null;
   wipEnforced: boolean;
+  project: LinkedProject | null;
   policyWip: boolean;
   wipEffective: boolean;
   myRole: OpsBoardRole | null;
@@ -73,7 +81,12 @@ export interface OpsMetrics {
   aging: { cardId: string; title: string; columnId: string; columnName: string; ageDays: number }[];
 }
 
-export const useOpsBoards = () => useQuery({ queryKey: ["ops-boards"], queryFn: () => api<OpsBoardSummary[]>("GET", "/api/ops-boards") });
+/** Quadros visíveis; com `projectId`, só os vinculados àquele projeto (OPS-08). */
+export const useOpsBoards = (projectId?: string) =>
+  useQuery({
+    queryKey: projectId ? ["ops-boards", { projectId }] : ["ops-boards"],
+    queryFn: () => api<OpsBoardSummary[]>("GET", projectId ? `/api/ops-boards?projectId=${projectId}` : "/api/ops-boards"),
+  });
 export const useOpsBoard = (id: string) =>
   useQuery({ queryKey: ["ops-board", id], queryFn: () => api<OpsBoard>("GET", `/api/ops-boards/${id}`), retry: false });
 export const useOpsMetrics = (id: string) =>

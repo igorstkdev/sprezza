@@ -23,8 +23,8 @@ async function login(page: Page, username: string) {
 }
 
 async function openProject(page: Page) {
-  await page.getByRole("link", { name: "Projetos" }).click();
-  await page.getByRole("row", { name: new RegExp(CODE) }).getByRole("button").first().click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
+  await page.getByTestId("project-panels").getByRole("link", { name: new RegExp(CODE) }).first().click();
   await expect(page.getByRole("heading", { name: NAME })).toBeVisible();
 }
 
@@ -54,7 +54,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 test("SCR-01 o PMO cria o Scrum sem PO e é recusado; com PO, SM e Developer o projeto nasce", async ({ page }) => {
   await login(page, USERS.pmo);
-  await page.getByRole("link", { name: "Projetos" }).click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
   await page.getByRole("button", { name: "Novo projeto" }).click();
   const create = dialog(page);
   await create.getByText("Scrum", { exact: true }).click();

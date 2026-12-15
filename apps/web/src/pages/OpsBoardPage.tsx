@@ -13,7 +13,11 @@ import {
   type OpsCardPriority,
   type RuleErrorBody,
 } from "@sprezza/shared";
-import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderKanban } from "lucide-react";
+import { BackButton } from "../components/BackButton";
+import { TypeChip } from "../components/brand";
+import { ProjectLinkField } from "./OpsBoardsPage";
+import type { Project } from "./ProjectsPage";
 import { PageHeader } from "../layout/AppLayout";
 import { api } from "../lib/api";
 import { asRuleError, fmtDate } from "../lib/format";
@@ -55,15 +59,30 @@ export function OpsBoardPage() {
 
   return (
     <>
-      <Link to="/quadros" className="inline-flex items-center gap-1 text-label text-text-muted no-underline hover:text-text w-fit">
-        <ArrowLeft size={14} aria-hidden /> {o.back}
-      </Link>
+      <BackButton fallback="/quadros" label={o.back} />
       {board.error && <BlockedPanel error={asRuleError(board.error)} />}
       {board.isLoading && <p className="m-0 text-text-muted">{t.common.loading}</p>}
       {b && (
         <>
           <PageHeader
             title={b.name}
+            before={
+              <div className="flex flex-wrap items-center gap-2">
+                <TypeChip type="ops" />
+                {b.project ? (
+                  <Link
+                    to={`/projetos/${b.project.id}`}
+                    className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-pill bg-surface-muted text-caption font-medium text-text no-underline hover:underline"
+                    title={t.ui.boards.openProject}
+                  >
+                    <FolderKanban size={13} aria-hidden className="text-text-muted" />
+                    {t.ui.boards.linkedTo} <span className="num">{b.project.code}</span> {b.project.name}
+                  </Link>
+                ) : (
+                  <span className="text-caption text-text-muted">{t.ui.boards.independent}</span>
+                )}
+              </div>
+            }
             subtitle={[b.department, b.wipEffective ? (b.policyWip ? o.wipByPolicy : o.wipOn) : o.wipOff].filter(Boolean).join(" · ")}
           />
           {!b.canWork && <p className="m-0 text-caption text-text-muted">{o.readOnly}</p>}
@@ -624,6 +643,8 @@ function SettingsView({ board }: { board: OpsBoard }) {
   const [personId, setPersonId] = useState("");
   const [role, setRole] = useState<OpsBoardRole>("member");
   const [archiving, setArchiving] = useState(false);
+  const [projectId, setProjectId] = useState(board.project?.id ?? "");
+  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("GET", "/api/projects"), retry: false });
   const persons = useQuery({ queryKey: ["persons"], queryFn: () => api<Person[]>("GET", "/api/persons"), retry: false });
   const run = useOpsMutation(board.id, (f: () => Promise<unknown>) => f());
 
@@ -678,6 +699,21 @@ function SettingsView({ board }: { board: OpsBoard }) {
             onClick={() => void act(() => api("PATCH", `/api/ops-boards/${board.id}`, { name, department: department.trim() || null }))}
           >
             {t.common.save}
+          </Button>
+        </div>
+      </section>
+
+      <section className="bg-surface border border-border rounded-lg px-5 py-4 flex flex-col gap-3" aria-label={t.ui.boards.project}>
+        <h2 className="m-0 text-card-title">{t.ui.boards.project}</h2>
+        <ProjectLinkField projects={projects.data ?? []} value={projectId} onChange={setProjectId} />
+        <div className="flex justify-end">
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={projectId === (board.project?.id ?? "")}
+            onClick={() => void act(() => api("PATCH", `/api/ops-boards/${board.id}`, { projectId: projectId || null }), t.ui.boards.linkSaved)}
+          >
+            {t.ui.boards.saveLink}
           </Button>
         </div>
       </section>

@@ -17,6 +17,9 @@ import { useToast } from "../components/Toast";
 import { LessonSuggestions } from "../components/governance/LessonsTab";
 import type { LessonSuggestion } from "../lib/governance";
 import { t } from "../i18n/pt-BR";
+import { LayoutGrid, List, Plus, Search } from "lucide-react";
+import { kindStyle, TypeChip } from "../components/brand";
+import { ProjectPanel } from "../components/ProjectPanel";
 import type { Person } from "./PersonsPage";
 
 export interface Project {
@@ -30,6 +33,7 @@ export interface Project {
   endDate?: string | null;
   programId?: string | null;
   programName?: string | null;
+  managerName?: string | null;
   portfolioName?: string | null;
   health?: { overall: string; schedule: string } | null;
 }
@@ -52,7 +56,7 @@ const columns = (open: (id: string) => void): ColumnDef<Project, unknown>[] => [
       </Button>
     ),
   },
-  { header: t.projects.type, accessorKey: "type", cell: (c) => t.projects.types[String(c.getValue())] },
+  { header: t.projects.type, accessorKey: "type", cell: (c) => <TypeChip type={String(c.getValue())} /> },
   {
     header: t.projects.status,
     accessorKey: "status",
@@ -65,26 +69,121 @@ const columns = (open: (id: string) => void): ColumnDef<Project, unknown>[] => [
   },
 ];
 
+type ViewMode = "panels" | "list";
+const KINDS = ["simple", "traditional", "hybrid", "scrum"] as const;
+
 export function ProjectsPage() {
   const navigate = useNavigate();
   const { can } = useSession();
   const [creating, setCreating] = useState(false);
+  const [view, setView] = useState<ViewMode>(() => (localStorage.getItem("sprezza-projects-view") === "list" ? "list" : "panels"));
+  const [kind, setKind] = useState<(typeof KINDS)[number] | "all">("all");
+  const [query, setQuery] = useState("");
+  const [showClosed, setShowClosed] = useState(false);
   const cols = useMemo(() => columns((id) => navigate(`/projetos/${id}`)), [navigate]);
   const q = useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("GET", "/api/projects") });
+  const all = q.data ?? [];
+  const term = query.trim().toLowerCase();
+  const filtered = all.filter(
+    (p) =>
+      (showClosed || p.status === "active") &&
+      (kind === "all" || p.type === kind) &&
+      (!term || p.name.toLowerCase().includes(term) || p.code.toLowerCase().includes(term)),
+  );
+  const countOf = (k: string) => all.filter((p) => (showClosed || p.status === "active") && (k === "all" || p.type === k)).length;
+
+  function changeView(v: ViewMode) {
+    setView(v);
+    localStorage.setItem("sprezza-projects-view", v);
+  }
+
   return (
     <>
       <PageHeader
         title={t.projects.title}
+        subtitle={t.ui.projects.subtitle}
         actions={
           can("createProject") ? (
             <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus size={16} aria-hidden />
               {t.projects3.new}
             </Button>
           ) : undefined
         }
       />
+      <div className="flex flex-wrap items-center gap-3">
+        <div role="group" aria-label={t.projects.type} className="flex flex-wrap gap-2">
+          {(["all", ...KINDS] as const).map((k) => {
+            const on = kind === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setKind(k)}
+                className={
+                  "inline-flex items-center gap-2 h-9 pl-3 pr-2 rounded-pill border text-label cursor-pointer transition-colors duration-150 ease-out " +
+                  (on ? "bg-selected border-selected text-on-selected" : "bg-surface border-border text-text hover:border-border-strong")
+                }
+              >
+                {k !== "all" && <span className={`size-2.5 rounded-full ${kindStyle[k].fill}`} aria-hidden />}
+                {k === "all" ? t.ui.projects.allTypes : t.projects.types[k]}
+                <span className={`min-w-6 h-6 px-1.5 grid place-items-center rounded-pill text-caption num ${on ? "bg-on-selected/15" : "bg-surface-muted text-text-muted"}`}>
+                  {countOf(k)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-3">
+          <label className="relative">
+            <span className="sr-only">{t.ui.projects.search}</span>
+            <Search size={16} aria-hidden className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t.ui.projects.search}
+              className="h-9 w-64 pl-9 pr-3 rounded-pill border border-border bg-surface text-body text-text placeholder:text-text-muted focus:border-accent outline-none"
+            />
+          </label>
+          <div role="group" aria-label={t.ui.projects.view} className="inline-flex p-1 gap-0.5 bg-surface-muted rounded-pill">
+            {([["panels", LayoutGrid, t.ui.projects.panels], ["list", List, t.ui.projects.list]] as const).map(([v, Icon, label]) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={view === v}
+                onClick={() => changeView(v)}
+                className="inline-flex items-center gap-1.5 h-7 px-3 rounded-pill text-label cursor-pointer text-text-muted transition-colors duration-150 aria-pressed:bg-surface aria-pressed:text-text"
+              >
+                <Icon size={15} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-label text-text-muted cursor-pointer w-fit -mt-2">
+        <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        {t.ui.projects.showClosed}
+      </label>
       {q.error instanceof ApiError && <BlockedPanel error={q.error.body} />}
-      {q.data && <DataGrid data={q.data} columns={cols} empty={t.projects.empty} />}
+      {q.isSuccess && all.length === 0 && (
+        <div className="bg-surface border border-dashed border-border-strong rounded-lg px-6 py-12 text-center text-text-muted">{t.projects.empty}</div>
+      )}
+      {q.isSuccess && all.length > 0 && filtered.length === 0 && <p className="m-0 text-text-muted">{t.ui.projects.noMatch}</p>}
+      {q.isSuccess && filtered.length > 0 &&
+        (view === "panels" ? (
+          <ul className="m-0 p-0 list-none grid gap-4 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]" data-testid="project-panels">
+            {filtered.map((p) => (
+              <li key={p.id}>
+                <ProjectPanel project={p} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <DataGrid data={filtered} columns={cols} empty={t.projects.empty} />
+        ))}
       {creating && <NewProjectDialog onClose={() => setCreating(false)} onCreated={(id) => navigate(`/projetos/${id}`)} />}
     </>
   );

@@ -4,7 +4,10 @@
 
   Instalação nova:
     install.ps1 -AppDir <pasta do programa> -DataDir <pasta de dados> -HttpsPort 8443 -PgPort 5442 `
-      -LicenseFile <arquivo.lic> -AdminUser <usuário> -AdminName <nome> -AdminEmail <e-mail> -AdminPasswordFile <arquivo>
+      -LicenseFile <arquivo.lic> -AdminUser <usuário> -AdminName <nome> -AdminEmail <e-mail> -AdminOutFile <arquivo>
+    A senha provisória do Administrador é gerada aqui (como no instalador do Quote) e gravada em
+    -AdminOutFile ("criado", usuário, senha) para o assistente mostrar na última tela. Com
+    -AdminPasswordFile a senha vem pronta de um arquivo (ensaios).
   Atualização (pacote novo sobre instalação existente):
     install.ps1 -AppDir <pasta> -DataDir <pasta> -Update
   Ensaio sem serviços nem elevação (desenvolvimento):
@@ -21,6 +24,7 @@ param(
   [string] $AdminName,
   [string] $AdminEmail,
   [string] $AdminPasswordFile,
+  [string] $AdminOutFile,
   [switch] $Update,
   [switch] $NoServices
 )
@@ -51,6 +55,15 @@ function New-Secret([int] $bytes = 24) {
   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
   # base64url: sem caracteres que precisem de escape na URL de conexão
   return [Convert]::ToBase64String($b).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+}
+
+# Senha provisória legível (sem 0/O, 1/l/I), 3 blocos de 4: troca obrigatória no primeiro acesso (USR-07).
+function New-TempPassword {
+  $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+  $b = New-Object byte[] 12
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  $chars = $b | ForEach-Object { $alphabet[$_ % $alphabet.Length] }
+  return ('Spz-' + (-join $chars[0..3]) + '-' + (-join $chars[4..7]) + '-' + (-join $chars[8..11]))
 }
 
 function Invoke-Native([string] $exe, [string[]] $arguments) {
@@ -142,11 +155,15 @@ if ($Update) {
 
 # ------------------------------------------------------------- instalação nova
 if (Test-Path (Join-Path $PgData 'PG_VERSION')) { throw "Já existe um banco em $PgData. Use a atualização ou escolha outra pasta de dados." }
-foreach ($v in 'LicenseFile', 'AdminUser', 'AdminName', 'AdminEmail', 'AdminPasswordFile') {
+foreach ($v in 'LicenseFile', 'AdminUser', 'AdminName', 'AdminEmail') {
   if (-not (Get-Variable -Name $v -ValueOnly)) { throw "Parâmetro obrigatório na instalação nova: -$v" }
 }
-$adminPassword = [IO.File]::ReadAllText($AdminPasswordFile, [Text.Encoding]::UTF8).Trim()
-Remove-Item -Force $AdminPasswordFile
+if ($AdminPasswordFile) {
+  $adminPassword = [IO.File]::ReadAllText($AdminPasswordFile, [Text.Encoding]::UTF8).Trim()
+  Remove-Item -Force $AdminPasswordFile
+} else {
+  $adminPassword = New-TempPassword
+}
 if ($adminPassword.Length -lt 10) { throw 'A senha provisória do Administrador precisa de no mínimo 10 caracteres (USR-07).' }
 
 $pgSuperPassword = New-Secret
@@ -214,6 +231,10 @@ if (-not $NoServices) {
 
 Write-Step 'Banco: migrações, organização da licença e Administrador inicial'
 Invoke-OpsCli @('init', '--license', $LicenseFile, '--admin-username', $AdminUser, '--admin-name', $AdminName, '--admin-email', $AdminEmail) @{ SPREZZA_ADMIN_PASSWORD = $adminPassword }
+if ($AdminOutFile) {
+  # Lido e apagado pelo assistente logo em seguida (fica em {tmp}, que o Inno Setup remove).
+  [IO.File]::WriteAllLines($AdminOutFile, [string[]]@('criado', $AdminUser, $adminPassword), (New-Object System.Text.UTF8Encoding($false)))
+}
 $adminPassword = $null
 
 if (-not $NoServices) {

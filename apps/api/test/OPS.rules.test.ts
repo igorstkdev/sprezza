@@ -525,3 +525,52 @@ describe("Quadro arquivado", () => {
     expect(rows[0]!.archived_at).not.toBeNull();
   });
 });
+
+describe("OPS-08 quadro vinculado a projeto ou independente (pedido do Igor, 14/12/2026)", () => {
+  interface Linked { id: string; project: { id: string; code: string; name: string } | null }
+
+  test("OPS-08 quadro nasce independente ou vinculado; o vínculo aparece no quadro e no filtro por projeto", async () => {
+    const sc = await scenario();
+    const p = await req(sc.mgr, "POST", "/api/projects", { code: `QV-${sc.tag}`, name: "Portal", type: "simple" }, 201);
+    expect((await get(sc.mgr, sc.board.id) as unknown as Linked).project).toBeNull();
+    const linked: Linked = await req(sc.mgr, "POST", "/api/ops-boards", { name: "Suporte do portal", projectId: p.id }, 201);
+    expect(linked.project).toEqual({ id: p.id, code: `QV-${sc.tag}`, name: "Portal" });
+    const filtered: Linked[] = await req(sc.mgr, "GET", `/api/ops-boards?projectId=${p.id}`);
+    expect(filtered.map((b) => b.id)).toEqual([linked.id]);
+    const all: Linked[] = await req(sc.mgr, "GET", "/api/ops-boards");
+    expect(all.find((b) => b.id === sc.board.id)!.project).toBeNull();
+  });
+
+  test("OPS-08 vincular e desvincular depois; só quem configura o quadro e vê o projeto", async () => {
+    const sc = await scenario();
+    const p = await req(sc.mgr, "POST", "/api/projects", { code: `QW-${sc.tag}`, name: "ERP", type: "simple" }, 201);
+    // Membro do quadro não configura (OPS-07).
+    const r1 = await s.call(sc.member, "PATCH", `/api/ops-boards/${sc.board.id}`, { projectId: p.id });
+    expect(r1.statusCode).toBe(403);
+    expect(r1.json().code).toBe("OPS-07");
+    // Gestor que não vê o projeto não vincula o próprio quadro a ele.
+    const own: Linked = await req(sc.mgr2, "POST", "/api/ops-boards", { name: "Outro" }, 201);
+    const r2 = await s.call(sc.mgr2, "PATCH", `/api/ops-boards/${own.id}`, { projectId: p.id });
+    expect(r2.statusCode).toBe(403);
+    expect(r2.json().code).toBe("OPS-08");
+    const r3 = await s.call(sc.mgr2, "POST", "/api/ops-boards", { name: "X", projectId: p.id });
+    expect(r3.json().code).toBe("OPS-08");
+    // Responsável do quadro que vê o projeto vincula; o PMO desvincula.
+    const b: Linked = await req(sc.mgr, "PATCH", `/api/ops-boards/${sc.board.id}`, { projectId: p.id });
+    expect(b.project?.id).toBe(p.id);
+    const u: Linked = await req(sc.pmo, "PATCH", `/api/ops-boards/${sc.board.id}`, { projectId: null });
+    expect(u.project).toBeNull();
+  });
+
+  test("OPS-08 projeto inexistente é recusado e o banco não aceita projeto de outra organização", async () => {
+    const sc = await scenario();
+    const r = await s.call(sc.mgr, "PATCH", `/api/ops-boards/${sc.board.id}`, { projectId: "0190a1b2-0000-7000-8000-000000000000" });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().code).toBe("OPS-08");
+    const other = await s.newOrg(["pmo"]);
+    const op = await req(await s.login(other.list[0]!), "POST", "/api/projects", { code: `QO-${other.tag}`, name: "Outra", type: "simple", responsiblePersonId: other.list[0]!.personId }, 201);
+    await expect(
+      s.ownerQuery(sc.orgId, "update ops_board set project_id = $1 where id = $2", [op.id, sc.board.id]),
+    ).rejects.toThrow(/organização do quadro/);
+  });
+});

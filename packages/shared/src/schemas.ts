@@ -830,6 +830,7 @@ export const opsBoardInputSchema = z.object({
   department: z.string().trim().max(120).nullish(),
   wipEnforced: z.boolean().default(false),
   ownerPersonId: z.string().uuid().nullish(),
+  projectId: z.string().uuid().nullish(),
 });
 export type OpsBoardInput = z.infer<typeof opsBoardInputSchema>;
 export const opsBoardUpdateSchema = z
@@ -837,6 +838,7 @@ export const opsBoardUpdateSchema = z
     name: z.string().trim().min(1).max(120),
     department: z.string().trim().max(120).nullable(),
     wipEnforced: z.boolean(),
+    projectId: z.string().uuid().nullable(),
   })
   .partial()
   .strict();

@@ -42,8 +42,8 @@ async function personId(page: Page, name: string): Promise<string> {
 }
 
 async function openProject(page: Page, code: string, name: string) {
-  await page.getByRole("link", { name: "Projetos" }).first().click();
-  await page.getByRole("row", { name: new RegExp(code) }).getByRole("button").first().click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
+  await page.getByTestId("project-panels").getByRole("link", { name: new RegExp(code) }).first().click();
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 

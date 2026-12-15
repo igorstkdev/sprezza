@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ABSENCE_REASONS, type RuleErrorBody } from "@sprezza/shared";
@@ -16,6 +16,7 @@ import { BlockedPanel } from "../components/BlockedPanel";
 import { StatusPill } from "../components/StatusPill";
 import { useToast } from "../components/Toast";
 import { t } from "../i18n/pt-BR";
+import { BackButton } from "../components/BackButton";
 import type { Person } from "./PersonsPage";
 
 interface Absence {
@@ -78,9 +79,7 @@ export function PersonDetailPage() {
   const alertTitle = overload.get(id);
   return (
     <>
-      <Link to="/pessoas" className="text-label text-text-muted hover:text-text w-fit">
-        {t.persons2.back}
-      </Link>
+      <BackButton fallback="/pessoas" label={t.persons2.back} />
       <PageHeader
         title={p?.name ?? t.common.loading}
         subtitle={p ? [p.jobTitle, p.department].filter(Boolean).join(" · ") : undefined}

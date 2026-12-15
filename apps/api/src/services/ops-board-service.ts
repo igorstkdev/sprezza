@@ -20,7 +20,7 @@ import {
 import { withTx, type Db, type Tx } from "../db/client.js";
 import { assertCan, dbCtx, type AuthCtx } from "../lib/auth-context.js";
 import { notFound, RuleError } from "../lib/errors.js";
-import { assertActivePerson } from "./project-service.js";
+import { assertActivePerson, assertVisible, projectAccess } from "./project-service.js";
 
 type Row = Record<string, unknown>;
 
@@ -88,18 +88,39 @@ export function setWipPolicy(db: Db, auth: AuthCtx, enforced: boolean) {
 
 // ---------- quadros ----------
 
-export function listBoards(db: Db, auth: AuthCtx) {
+/**
+ * OPS-08 (pedido do Igor, 14/12/2026): o quadro pode ficar vinculado a um projeto ou ser
+ * independente. Vincula quem configura o quadro e vê o projeto; o vínculo não muda as
+ * regras do quadro e ele continua fora dos indicadores do projeto (OPS-06).
+ */
+async function assertLinkableProject(tx: Tx, auth: AuthCtx, projectId: string): Promise<void> {
+  const p = await projectAccess(tx, auth, projectId).catch(() => null);
+  if (!p) {
+    throw new RuleError(422, "OPS-08", "O projeto escolhido não existe ou foi arquivado.", ["Projeto ativo que você vê"]);
+  }
+  try {
+    assertVisible(p);
+  } catch {
+    throw new RuleError(403, "OPS-08", "Você só vincula o quadro a um projeto que você vê.", ["Ser membro do projeto, ou perfil PMO"]);
+  }
+}
+
+export function listBoards(db: Db, auth: AuthCtx, filter: { projectId?: string } = {}) {
   return withTx(db, dbCtx(auth), async (tx) => {
     const wip = await policyWip(tx);
     const r = await tx.execute<{
       id: string; name: string; department: string | null; wip_enforced: boolean; role: OpsBoardRole | null; cards: number;
+      project_id: string | null; project_code: string | null; project_name: string | null;
     } & Row>(
       sql`select b.id, b.name, b.department, b.wip_enforced, m.role,
                  (select count(*)::int from ops_card c
-                   where c.board_id = b.id and c.archived_at is null and c.converted_project_id is null) as cards
+                   where c.board_id = b.id and c.archived_at is null and c.converted_project_id is null) as cards,
+                 b.project_id, p.code as project_code, p.name as project_name
           from ops_board b
           left join ops_board_member m on m.board_id = b.id and m.person_id = ${auth.personId} and m.archived_at is null
+          left join project p on p.id = b.project_id and p.archived_at is null
           where b.archived_at is null and (${auth.role === "pmo"} or m.id is not null)
+            and (${filter.projectId ?? null}::uuid is null or b.project_id = ${filter.projectId ?? null}::uuid)
           order by b.name`,
     );
     return r.rows.map((b) => ({
@@ -110,6 +131,7 @@ export function listBoards(db: Db, auth: AuthCtx) {
       wipEffective: b.wip_enforced || wip,
       myRole: b.role,
       cardCount: b.cards,
+      project: b.project_id && b.project_code ? { id: b.project_id, code: b.project_code, name: b.project_name! } : null,
     }));
   });
 }
@@ -120,9 +142,10 @@ export function createBoard(db: Db, auth: AuthCtx, input: OpsBoardInput) {
   if (!owner) throw new RuleError(422, "VALIDATION", "Indique o Responsável do quadro.", ["Responsável do quadro"]);
   return withTx(db, dbCtx(auth), async (tx) => {
     await assertActivePerson(tx, owner, "Responsável do quadro");
+    if (input.projectId) await assertLinkableProject(tx, auth, input.projectId);
     const r = await tx.execute<{ id: string } & Row>(
-      sql`insert into ops_board (name, department, wip_enforced)
-          values (${input.name}, ${input.department ?? null}, ${input.wipEnforced}) returning id`,
+      sql`insert into ops_board (name, department, wip_enforced, project_id)
+          values (${input.name}, ${input.department ?? null}, ${input.wipEnforced}, ${input.projectId ?? null}) returning id`,
     );
     const id = r.rows[0]!.id;
     await tx.execute(sql`insert into ops_board_member (board_id, person_id, role) values (${id}, ${owner}, 'owner')`);
@@ -142,8 +165,13 @@ const PRIORITY_ORDER = sql`case c.priority when 'critical' then 0 when 'high' th
 export async function loadBoard(tx: Tx, a: BoardAccess) {
   const wip = await policyWip(tx);
   const b = (
-    await tx.execute<{ id: string; name: string; department: string | null; wip_enforced: boolean } & Row>(
-      sql`select id, name, department, wip_enforced from ops_board where id = ${a.boardId}`,
+    await tx.execute<{
+      id: string; name: string; department: string | null; wip_enforced: boolean;
+      project_id: string | null; project_code: string | null; project_name: string | null;
+    } & Row>(
+      sql`select b.id, b.name, b.department, b.wip_enforced, b.project_id, p.code as project_code, p.name as project_name
+          from ops_board b left join project p on p.id = b.project_id and p.archived_at is null
+          where b.id = ${a.boardId}`,
     )
   ).rows[0]!;
   const cols = await tx.execute<{ id: string; name: string; rank: number; wip_limit: number | null; is_done: boolean } & Row>(
@@ -178,6 +206,7 @@ export async function loadBoard(tx: Tx, a: BoardAccess) {
     name: b.name,
     department: b.department,
     wipEnforced: b.wip_enforced,
+    project: b.project_id && b.project_code ? { id: b.project_id, code: b.project_code, name: b.project_name! } : null,
     policyWip: wip,
     wipEffective,
     myRole: a.role,
@@ -233,11 +262,13 @@ export function updateBoard(db: Db, auth: AuthCtx, boardId: string, input: OpsBo
         "Política com WIP obrigatório desligada pelo PMO",
       ]);
     }
+    if (input.projectId) await assertLinkableProject(tx, auth, input.projectId);
     await tx.execute(
       sql`update ops_board set
             name = coalesce(${input.name ?? null}, name),
             department = case when ${input.department !== undefined} then ${input.department ?? null} else department end,
-            wip_enforced = coalesce(${input.wipEnforced ?? null}, wip_enforced)
+            wip_enforced = coalesce(${input.wipEnforced ?? null}, wip_enforced),
+            project_id = case when ${input.projectId !== undefined} then ${input.projectId ?? null}::uuid else project_id end
           where id = ${boardId}`,
     );
     return loadBoard(tx, a);

@@ -25,7 +25,9 @@ type Member = { Params: { id: string; memberId: string } };
 export const opsRoutes =
   ({ db }: AppDeps): FastifyPluginAsync =>
   async (app) => {
-    app.get("/ops-boards", (req) => boards.listBoards(db, authOf(req)));
+    app.get<{ Querystring: { projectId?: string } }>("/ops-boards", (req) =>
+      boards.listBoards(db, authOf(req), { projectId: z.string().uuid().optional().parse(req.query.projectId) }),
+    );
     app.post("/ops-boards", async (req, reply) =>
       reply.status(201).send(await boards.createBoard(db, authOf(req), opsBoardInputSchema.parse(req.body))),
     );

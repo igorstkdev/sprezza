@@ -13,9 +13,9 @@ async function login(page: Page, username: string) {
 }
 
 async function openProject(page: Page, code: string) {
-  await page.getByRole("link", { name: "Projetos" }).click();
+  await page.getByRole("link", { name: "Projetos", exact: true }).click();
   await page.waitForLoadState("networkidle");
-  await page.getByRole("row", { name: new RegExp(code) }).getByRole("button").first().click();
+  await page.getByTestId("project-panels").getByRole("link", { name: new RegExp(code) }).first().click();
   await page.waitForLoadState("networkidle");
 }
 

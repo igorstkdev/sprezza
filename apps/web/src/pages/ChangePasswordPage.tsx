@@ -33,6 +33,7 @@ export function ChangePasswordPage() {
 
   return (
     <div className="min-h-full flex flex-col items-center justify-center gap-4 px-6 py-12">
+      <img src="/brand/sprezza-logo-horizontal.svg" alt="Sprezza" className="h-12 w-auto" />
       <div className="w-full max-w-[420px]">
         <LicenseBanner />
       </div>

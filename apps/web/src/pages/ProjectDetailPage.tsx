@@ -25,6 +25,10 @@ import { useToast } from "../components/Toast";
 import { usePrograms, useSetProjectProgram } from "../lib/portfolio";
 import { useSimpleStatuses, useTasks } from "../lib/tasks";
 import { t } from "../i18n/pt-BR";
+import { Kanban, Plus } from "lucide-react";
+import { BackButton } from "../components/BackButton";
+import { TypeChip } from "../components/brand";
+import { useOpsBoards } from "../lib/ops";
 import type { Person } from "./PersonsPage";
 import type { Project } from "./ProjectsPage";
 import { TraditionalProject } from "./TraditionalProject";
@@ -41,12 +45,18 @@ export function ProjectDetailPage() {
   const p = project.data;
   return (
     <>
-      <Link to="/projetos" className="text-label text-text-muted hover:text-text w-fit">
-        {t.projects2.back}
-      </Link>
+      <BackButton fallback="/projetos" label={t.projects2.back} />
       <PageHeader
         title={p ? p.name : t.common.loading}
-        subtitle={p ? `${p.code} · ${t.projects.types[p.type] ?? p.type}` : undefined}
+        before={
+          p ? (
+            <div className="flex items-center gap-2">
+              <TypeChip type={p.type} />
+              <span className="text-label text-text-muted num">{p.code}</span>
+            </div>
+          ) : undefined
+        }
+        subtitle={p?.managerName ? `${t.ui.projects.manager}: ${p.managerName}` : undefined}
         actions={
           p ? (
             <div className="flex items-center gap-3">
@@ -60,6 +70,7 @@ export function ProjectDetailPage() {
       />
       {p && <ProgramLine projectId={id} programId={p.programId ?? null} programName={p.programName ?? null} portfolioName={p.portfolioName ?? null} />}
       {p && <HealthHeader projectId={id} projectType={p.type} />}
+      {p && <LinkedBoards projectId={id} />}
       {project.error && <BlockedPanel error={asRuleError(project.error)} />}
       {p &&
         (p.type === "simple" ? (
@@ -218,3 +229,38 @@ function SimpleProject({ projectId }: { projectId: string }) {
   );
 }
 
+
+/** OPS-08: quadros operacionais vinculados ao projeto (só os que a pessoa vê, OPS-07). */
+function LinkedBoards({ projectId }: { projectId: string }) {
+  const { can } = useSession();
+  const boards = useOpsBoards(projectId);
+  const list = boards.data ?? [];
+  const canCreate = can("createOpsBoard");
+  if (!boards.isSuccess || (list.length === 0 && !canCreate)) return null;
+  return (
+    <section className="flex flex-wrap items-center gap-2" aria-label={t.ui.boards.projectBoards}>
+      <span className="text-label text-text-muted mr-1">{t.ui.boards.projectBoards}</span>
+      {list.map((b) => (
+        <Link
+          key={b.id}
+          to={`/quadros/${b.id}`}
+          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-pill bg-type-ops-soft text-type-ops text-label font-medium no-underline hover:underline"
+        >
+          <Kanban size={14} aria-hidden />
+          {b.name}
+          <span className="num text-caption opacity-80">{b.cardCount}</span>
+        </Link>
+      ))}
+      {list.length === 0 && <span className="text-caption text-text-muted">{t.ui.boards.projectBoardsEmpty}</span>}
+      {canCreate && (
+        <Link
+          to={`/quadros?novo=1&projeto=${projectId}`}
+          className="inline-flex items-center gap-1 h-8 px-3 rounded-pill border border-dashed border-border-strong text-label text-text-muted no-underline hover:text-text hover:border-text-muted"
+        >
+          <Plus size={14} aria-hidden />
+          {t.ui.boards.newForProject}
+        </Link>
+      )}
+    </section>
+  );
+}

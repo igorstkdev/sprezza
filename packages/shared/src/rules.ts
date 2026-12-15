@@ -92,6 +92,7 @@ export const RULES = {
   "OPS-05": "Cartão convertido em projeto fica somente leitura e sai das métricas",
   "OPS-06": "Quadro Operacional fica fora dos indicadores de projeto",
   "OPS-07": "Quadro só é visto e alterado conforme o papel no quadro",
+  "OPS-08": "Quadro vinculado a projeto: só quem configura o quadro e vê o projeto vincula; o vínculo não muda as regras do quadro",
   // Fatia 12: instalação e operação (§11.2). Família nova aprovada pelo Igor (10/12/2026).
   "INS-01": "Usuários ativos não passam do limite da licença: criar ou reativar usuário acima dele é recusado",
   "INS-02": "Sem licença válida (ausente ou vencida), o sistema fica somente leitura",

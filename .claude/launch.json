@@ -3,9 +3,35 @@
   "configurations": [
     {
       "name": "sprezza-dev",
-      "runtimeExecutable": "A:\Ferramentas\bin\pnpm.cmd",
-      "runtimeArgs": ["dev"],
+      "runtimeExecutable": "A:/Ferramentas/bin/pnpm.cmd",
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 5173
+    },
+    {
+      "name": "sprezza-web",
+      "runtimeExecutable": "A:/Ferramentas/bin/pnpm.cmd",
+      "runtimeArgs": [
+        "--filter",
+        "@sprezza/web",
+        "exec",
+        "vite",
+        "--port",
+        "5175",
+        "--strictPort"
+      ],
+      "port": 5175
+    },
+    {
+      "name": "sprezza-api",
+      "runtimeExecutable": "A:/Ferramentas/bin/pnpm.cmd",
+      "runtimeArgs": [
+        "--filter",
+        "@sprezza/api",
+        "dev"
+      ],
+      "port": 3401
     }
   ]
 }

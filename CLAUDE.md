@@ -56,11 +56,12 @@ Rodar no PowerShell (no Git Bash o `pnpm.cmd` não é encontrado). Docker Deskto
 
 ## Design — regras para qualquer tela
 
-- Direção **Executivo sóbrio**. Use só os tokens de `docs/design/tokens.json`; nenhuma cor, fonte ou raio fora deles.
-- Fontes Geist (texto) e Geist Mono (números). Proibido Inter, Roboto, Arial.
-- Um acento (`accent`). Verde/âmbar/vermelho só para status.
-- Sem gradientes decorativos, emoji, sombras pesadas, cartão com borda colorida lateral.
-- Temas claro, escuro e sistema. Densidade Compacta padrão nas telas de trabalho.
+- Identidade v2 (pedido do Igor, 14/12/2026): logo em `docs/design/logo/` e `apps/web/public/brand/`. Use só os tokens de `docs/design/tokens.json` (v2); nenhuma cor, fonte ou raio fora deles. O Tailwind só conhece as cores dos tokens: `text-white` não existe, use `on-ink`/`on-selected`.
+- Menu lateral marinho (`surface-sidebar`), esmeralda da marca (`brand`) em barras e marcador ativo, `accent` para ação e foco. Cada tipo de trabalho tem a sua cor (`type-*`, via `components/brand.tsx`). Verde/âmbar/vermelho só para status.
+- Fontes Geist (texto e títulos, até 700) e Geist Mono (números). Proibido Inter, Roboto, Arial.
+- Projetos aparecem como painéis (`ProjectPanel`) com a barra em pílula da logo como linha do tempo; telas de detalhe têm `BackButton`.
+- Sem gradientes decorativos, emoji, cartão com borda colorida lateral. Sombra só `shadow-float` (flutuantes) e `shadow-lift` (painel sob o ponteiro).
+- Temas claro, escuro e sistema (seletor por ícones). Densidade Compacta padrão nas telas de trabalho.
 - Movimento: 150 ms (hover), 200 ms (estado), 250 ms (painel/modal), curva `cubic-bezier(0.2,0,0,1)`; respeitar `prefers-reduced-motion`.
 - Usar a skill `frontend-design` em trabalho de interface; os tokens acima vencem qualquer sugestão dela.
 

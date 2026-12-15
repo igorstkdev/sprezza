@@ -1,5 +1,7 @@
 # Sprezza
 
+> **Identidade v2 (14/12/2026, pedido do Igor).** A direção "Executivo sóbrio" foi substituída pela identidade da logo nova (`docs/design/logo/`): menu lateral no marinho `#161A36`, esmeralda `#10B981` como cor da marca (barras de avanço, item ativo), `accent` esmeralda escuro para ação e foco, uma cor por tipo de trabalho (`type-simple`, `type-traditional`, `type-hybrid`, `type-scrum`, `type-ops`) e a barra em pílula da logo como linha do tempo dos painéis de projeto. Tema por ícones (sol, lua, monitor). Onde este texto contradiz `tokens.json` v2, vale o `tokens.json`. As regras abaixo continuam valendo no resto (bloqueio explica o que falta, tom de voz, movimento).
+
 Calmo por padrão, informativo quando precisa. Este é o sistema de design do Sprezza, software de gestão de projetos para PMOs com foco em governança e previsibilidade. Direção visual: **Executivo sóbrio**. Os tokens daqui são obrigatórios: nenhuma cor, fonte, raio ou espaçamento fora deles.
 
 Referência visual: prancheta "1 · Executivo sóbrio" do canvas de direções. Regras funcionais: *Sprezza — Especificação Funcional v1*, seção 10.

@@ -5,7 +5,7 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 ## Estado atual
 
 - Próxima fatia: nenhuma no roteiro (§12.1). Falta o teste de instalação limpa numa máquina Windows nova (roteiro em `installer/TESTE-INSTALACAO.md`), que fica com o Igor
-- Última sessão: 10/12/2026 — fatia 12 (instalador, backup, atualização, licença) concluída, revisada pelo spec-reviewer e com os achados corrigidos ou anotados
+- Última sessão: 14/12/2026 — ajustes pedidos pelo Igor fora do roteiro: painéis de projetos, botão voltar, quadro vinculado a projeto (OPS-08), identidade visual v2 com a logo nova e instalador do cliente na versão 1.0.0 (ver "Ajustes de 14/12/2026")
 
 ## Fatias
 
@@ -26,6 +26,16 @@ Atualizado ao fim de cada sessão. A próxima sessão começa lendo este arquivo
 | 10 | Notificações e automações | Concluída | AUT-01 a 05 · §9.2 | 377 testes (24 em `AUT.rules`, 10 em `AUT.lib`) + e2e `slice10.spec.ts` (42 fluxos no total). Ver pendências da fatia 10 |
 | 11 | Quadro Operacional | Concluída | OPS-01 a 07 (família nova) · §6.2 | 415 testes (11 em `OPS.lib`, 27 em `OPS.rules`) + e2e `slice11.spec.ts` (45 fluxos no total). Ver pendências da fatia 11 |
 | 12 | Instalador, backup, atualização, licença | Concluída (falta a instalação limpa em máquina nova) | INS-01 a 06 (família nova) · §11.2 · §11.3 (HTTPS) | 442 testes (10 em `INS.lib`, 17 em `INS.rules`) + e2e `slice12.spec.ts` (48 fluxos no total) + ensaio de instalação, restauração e atualização nesta máquina. Ver pendências da fatia 12 |
+
+## Ajustes de 14/12/2026 (pedido do Igor)
+
+- **Painéis de projetos:** Início mostra a saúde dos projetos ativos (faixa verde/âmbar/vermelho), os alertas abertos, os painéis dos projetos e os quadros. Projetos virou grade de painéis (`ProjectPanel`) com filtro por tipo, busca, "mostrar encerrados" e alternância Painéis/Lista (guardada no navegador). A linha do tempo do painel mostra onde hoje cai entre início e término (só datas; nenhum indicador calculado na tela).
+- **Botão voltar** (`BackButton`) no detalhe do projeto, do quadro e da pessoa: volta pelo histórico; aberto por link direto, vai para a lista.
+- **OPS-08 (regra nova):** o quadro pode ser vinculado a um projeto ou ficar independente. Vincula/desvincula quem configura o quadro (Responsável ou PMO, OPS-07) e vê o projeto (USR-05); projeto inexistente/arquivado → 422. Migração `0034` (`ops_board.project_id` + trigger de mesma organização). `GET /api/ops-boards?projectId=`. O vínculo não muda as regras do quadro e ele continua fora dos indicadores (OPS-06). Tela: campo "Projeto vinculado" no novo quadro e na Configuração, filtro Vinculados/Independentes, chip do projeto no quadro e "Quadros do projeto" (com "Novo quadro do projeto") no detalhe do projeto. 3 testes novos em `OPS.rules` (30 no arquivo, todos passando).
+- **Identidade v2:** logo em `docs/design/logo/` e `apps/web/public/brand/`; tokens v2 (marinho, esmeralda, cor por tipo, `on-ink`, `selected`); menu lateral marinho agrupado (Trabalho, Gestão, Administração), tema por ícones, tela de entrada com o cronograma da marca, favicon. CLAUDE.md e `docs/design/README.md` atualizados.
+- **Instalador do cliente (1.0.0):** no formato do Quote — senha provisória do Administrador gerada pelo `install.ps1` e mostrada na última tela, conferência de portas livres, licença `.lic` ao lado do instalador já vem preenchida, abrir no navegador ao terminar, ícone e imagens da marca no assistente (`installer/assets`, `gerar-imagens.ps1`).
+- e2e: `openProject` dos specs passou a abrir o projeto pelo painel (`data-testid="project-panels"`) e o link do menu "Projetos" usa `exact: true`.
+- Pendências: `docs/spec/13` (modelo) e §6.2 ainda não citam `ops_board.project_id` nem OPS-08 (não mexi na spec sem pedido); telas internas (abas do Tradicional/Scrum, grades) herdaram os tokens novos mas não foram redesenhadas uma a uma; capturas antigas em `docs/design/capturas-*` mostram a identidade v1.
 
 ## Fatia 1 — o que foi feito
 

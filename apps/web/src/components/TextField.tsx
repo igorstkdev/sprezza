@@ -63,8 +63,9 @@ export function TextAreaField({
 export function SelectField({
   label,
   options,
+  hint,
   ...rest
-}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; options: { value: string; label: string }[] }) {
+}: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; options: { value: string; label: string }[] }) {
   const id = useId();
   return (
     <div className="flex flex-col gap-1.5">
@@ -82,6 +83,7 @@ export function SelectField({
           </option>
         ))}
       </select>
+      {hint && <span className="text-caption text-text-muted">{hint}</span>}
     </div>
   );
 }
